@@ -530,7 +530,6 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
                     ((uint64_t)(z63_disp_reg(s, 0x234) & 0xf) << 32);
     hwaddr yp, cp;
     unsigned left = 0, top = 0;
-    bool mismatched_video_pair = false;
     unsigned source_w = vw, source_h = vh;
     unsigned last_uv_row = UINT_MAX;
     g_autofree uint8_t *yrow = NULL, *crow = NULL;
@@ -539,24 +538,22 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
     if ((z63_disp_reg(s, 0x100) & 3) != 3) {
         return false;                           /* not enabled: black */
     }
-    /* After an LCD-to-EVF switch, the guest can request the 1280x720
-     * presentation while the video model still DMA-writes 1024x576. Use
-     * the smaller layout only for the actual completed Y/UV pair that
-     * the display names. A new guest buffer uses its programmed layout. */
-    if (s->zf_outputs && mode == 1 && z63_z9lab && fmt == 4 &&
-        vw == 1280 && vh == 720 && ys == 1280 && cs == 1280 &&
-        z63_z9lab_has_video_preview_pair(z63_z9lab,
-                                        z63_scanout_phys(ybus, 1024 * 576),
-                                        z63_scanout_phys(cbus, 1024 * 288))) {
-        mismatched_video_pair = true;
-        source_w = ys = cs = 1024;
-        source_h = 576;
+    /* The panel presentation can change before the producer switches its
+     * DMA layout. Use the layout of the completed frame at these addresses. */
+    if (s->zf_outputs && z63_z9lab && fmt == 4) {
+        unsigned stride;
+
+        if (z63_z9lab_preview_layout(z63_z9lab, z63_scanout_phys(ybus, 1),
+                                     z63_scanout_phys(cbus, 1),
+                                     &source_w, &source_h, &stride)) {
+            ys = cs = stride;
+        }
     }
     yp = z63_scanout_phys(ybus, (uint64_t)ys * source_h);
     cp = z63_scanout_phys(cbus, (uint64_t)cs * ((source_h + 1) / 2));
     if (fmt != 4) {
         why = g_strdup_printf("format %u (+0x200), not 4", fmt);
-    } else if (!source_w || !source_h || (source_w & 1) || ys < source_w ||
+    } else if (!vw || !vh || !source_w || !source_h || (source_w & 1) || ys < source_w ||
                cs < source_w || !yp || !cp) {
         why = g_strdup_printf("%ux%u, strides %u/%u, Y %#" PRIx64 " C %#"
                               PRIx64 " -- not a pair of planes in DRAM",
@@ -571,14 +568,35 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
         }
         return false;
     }
-    if (s->zf_outputs && mode == 1) {
-        left = (w - MIN(vw, w)) / 2;
-        top = (h - MIN(vh, h)) / 2;
+    /* 402b3a00 programs the direct input's destination at +0x800;
+     * 402b3d18 enables its scaler and writes the X/Y ratio at +0x404/408.
+     * This models the observed zero-phase ratios. The OSD is mixed later. */
+    if (s->zf_outputs) {
+        uint32_t origin = z63_disp_reg(s, 0x800);
+        left = origin & 0xffff;
+        top = (origin >> 16) & 0x3fff;
+        if (z63_disp_reg(s, 0x400) & 1) {
+            uint32_t sx = z63_disp_reg(s, 0x404);
+            uint32_t sy = z63_disp_reg(s, 0x408);
+            unsigned xn = sx & 31, xd = (sx >> 8) & 31;
+            unsigned yn = sy & 31, yd = (sy >> 8) & 31;
+            if (xn && xd && yn && yd && !(sx >> 24) && !(sy >> 24) &&
+                !z63_disp_reg(s, 0x40c)) {
+                vw = vw * xn / xd;
+                vh = vh * yn / yd;
+            }
+        } else if (mode == 1 && !origin) {
+            left = (w - MIN(vw, w)) / 2;
+            top = (h - MIN(vh, h)) / 2;
+        }
+    }
+    if (!vw || !vh || left >= w || top >= h) {
+        return false;
     }
     yrow = g_malloc(ys);
     crow = g_malloc(cs);
     for (unsigned y = 0; y < vh && y < h - top; y++) {
-        unsigned sy = mismatched_video_pair ? y * source_h / vh : y;
+        unsigned sy = y * source_h / vh;
         unsigned uv_row = sy / 2;
 
         cpu_physical_memory_read(yp + (uint64_t)sy * ys, yrow, ys);
@@ -587,7 +605,7 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
             last_uv_row = uv_row;
         }
         for (unsigned x = 0; x < vw && x < w - left; x++) {
-            unsigned sx = mismatched_video_pair ? x * source_w / vw : x;
+            unsigned sx = x * source_w / vw;
             int vy = yrow[sx];
             int vu = crow[sx & ~1u] - 128, vv = crow[(sx & ~1u) + 1] - 128;
             int r = CLAMP(vy + ((359 * vv + 128) >> 8), 0, 255);

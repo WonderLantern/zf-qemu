@@ -533,15 +533,20 @@ static void raw_pipeline_tick(void *opaque)
             s->engine1542_pending[14] |= 1;
         }
     }
-    if (!internal) {
-        memset(s->zf_video_preview_pairs, 0, sizeof(s->zf_video_preview_pairs));
-    } else {
-        /* Layout and ownership are known only after the entire DMA succeeds. */
-        bool small_nv12 = widths[1] == 1024 && heights[1] == 576 &&
-                          strides[1] == 1024 && halves[1];
-        s->zf_video_preview_pairs[bank][row].y = small_nv12 ? ys[1] : 0;
-        s->zf_video_preview_pairs[bank][row].uv = small_nv12 ? uvs[1] : 0;
+    /* Invalidate any earlier layout if this DMA reused either plane. */
+    for (unsigned b = 0; b < 2; b++) {
+        for (unsigned r = 0; r < 4; r++) {
+            if (s->zf_preview_pairs[b][r].y == ys[1] ||
+                s->zf_preview_pairs[b][r].uv == uvs[1]) {
+                s->zf_preview_pairs[b][r].y = 0;
+            }
+        }
     }
+    s->zf_preview_pairs[bank][row].y = halves[1] ? ys[1] : 0;
+    s->zf_preview_pairs[bank][row].uv = uvs[1];
+    s->zf_preview_pairs[bank][row].width = widths[1];
+    s->zf_preview_pairs[bank][row].height = heights[1];
+    s->zf_preview_pairs[bank][row].stride = strides[1];
     s->raw_pipeline_frames++;
     zf_mio_capture_frame(s); /* after every output DMA above succeeds */
     if (s->z63_raw_owed && --s->z63_raw_owed == 0) {
@@ -598,9 +603,11 @@ static void raw_pipeline_tick(void *opaque)
     }
 }
 
-bool z63_z9lab_has_video_preview_pair(Object *obj, hwaddr y, hwaddr uv);
+bool z63_z9lab_preview_layout(Object *obj, hwaddr y, hwaddr uv,
+                             unsigned *width, unsigned *height, unsigned *stride);
 
-bool z63_z9lab_has_video_preview_pair(Object *obj, hwaddr y, hwaddr uv)
+bool z63_z9lab_preview_layout(Object *obj, hwaddr y, hwaddr uv,
+                             unsigned *width, unsigned *height, unsigned *stride)
 {
     NikonZ9State *s = NIKON_Z9_LAB(obj);
 
@@ -609,8 +616,12 @@ bool z63_z9lab_has_video_preview_pair(Object *obj, hwaddr y, hwaddr uv)
     }
     for (unsigned bank = 0; bank < 2; bank++) {
         for (unsigned row = 0; row < 4; row++) {
-            if (s->zf_video_preview_pairs[bank][row].y == y &&
-                s->zf_video_preview_pairs[bank][row].uv == uv) {
+            const typeof(s->zf_preview_pairs[0][0]) *pair =
+                &s->zf_preview_pairs[bank][row];
+            if (pair->y == y && pair->uv == uv) {
+                *width = pair->width;
+                *height = pair->height;
+                *stride = pair->stride;
                 return true;
             }
         }
