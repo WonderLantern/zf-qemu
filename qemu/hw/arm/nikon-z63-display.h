@@ -247,6 +247,7 @@ typedef struct Z63DispWin {
     MemoryRegion region;
     qemu_irq irq;               /* unit windows: DISP_0 / DISP_1 */
     qemu_irq irq1;              /* Zf unit1 output1: INTID101 */
+    uint32_t scaler_extent, scaler_position;
 } Z63DispWin;
 
 typedef struct Z63Display {
@@ -702,6 +703,14 @@ static void z63_disp_win_write(void *opaque, hwaddr addr, uint64_t value,
     } else {
         w->words[addr / 4] = value;
     }
+    /* Present a coherent Zf scaler setup. The guest writes its last scaler
+     * word (+40c) after the enable and both ratios. Keep the position from
+     * that setup while the source rotates within the same extent. The
+     * silicon latch instant is not measured. */
+    if (w->irq1 && addr == 0x40c) {
+        w->scaler_extent = w->words[0x400 / 4] & 1 ? w->words[0x208 / 4] : 0;
+        w->scaler_position = w->words[0x800 / 4];
+    }
     if (w->irq && (addr == Z63_DISP_R_PEND0 || addr == Z63_DISP_R_PEND1 ||
                    addr == Z63_DISP_R_MASK0 || addr == Z63_DISP_R_MASK1)) {
         z63_disp_irq_update(w);
@@ -803,6 +812,8 @@ static void z63_display_reset(Z63Display *d)
     memset(d->cplx_regs, 0, sizeof(d->cplx_regs));
     for (i = 0; i < Z63_DISP_UNIT_INST; i++) {
         memset(d->unit_regs[i], 0, sizeof(d->unit_regs[i]));
+        d->unit[i].scaler_extent = 0;
+        d->unit[i].scaler_position = 0;
     }
 }
 

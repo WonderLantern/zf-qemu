@@ -572,10 +572,12 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
      * 402b3d18 enables its scaler and writes the X/Y ratio at +0x404/408.
      * This models the observed zero-phase ratios. The OSD is mixed later. */
     if (s->zf_outputs) {
-        uint32_t origin = z63_disp_reg(s, 0x800);
+        const Z63DispWin *unit = &s->disp->unit[s->unit];
+        bool scale = (z63_disp_reg(s, 0x400) & 1) && unit->scaler_extent == size;
+        uint32_t origin = scale ? unit->scaler_position : z63_disp_reg(s, 0x800);
         left = origin & 0xffff;
         top = (origin >> 16) & 0x3fff;
-        if (z63_disp_reg(s, 0x400) & 1) {
+        if (scale) {
             uint32_t sx = z63_disp_reg(s, 0x404);
             uint32_t sy = z63_disp_reg(s, 0x408);
             unsigned xn = sx & 31, xd = (sx >> 8) & 31;
