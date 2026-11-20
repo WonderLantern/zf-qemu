@@ -512,12 +512,12 @@ static bool z63_scanout_yuva(Z63Scanout *s, unsigned slot, uint64_t base,
  *
  * Format 4 is read as NV12 -- a Y plane and an interleaved U, V plane at
  * half height -- converted with ../z9-qemu's BT.601 integers
- * (engine1548_scanout_fetch), placed at the top left and clipped, without
- * scaling. Other formats are named once and not drawn. The slots are then
- * blended over it.
+ * (engine1548_scanout_fetch), without scaling. On Zf EVF, center the
+ * direct input when it is smaller than the panel. The slots are then
+ * blended over it at their own panel coordinates.
  */
-static bool z63_scanout_video(Z63Scanout *s, unsigned w, unsigned h,
-                              uint32_t *dst)
+static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
+                              unsigned w, unsigned h, uint32_t *dst)
 {
     uint32_t fmt = z63_disp_reg(s, 0x200) & 31;
     uint32_t size = z63_disp_reg(s, 0x208);
@@ -529,6 +529,7 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned w, unsigned h,
     uint64_t cbus = z63_disp_reg(s, 0x230) |
                     ((uint64_t)(z63_disp_reg(s, 0x234) & 0xf) << 32);
     hwaddr yp, cp;
+    unsigned left = 0, top = 0;
     g_autofree uint8_t *yrow = NULL, *crow = NULL;
     g_autofree char *why = NULL;
 
@@ -553,21 +554,26 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned w, unsigned h,
         }
         return false;
     }
+    if (s->zf_outputs && mode == 1) {
+        left = (w - MIN(vw, w)) / 2;
+        top = (h - MIN(vh, h)) / 2;
+    }
     yrow = g_malloc(ys);
     crow = g_malloc(cs);
-    for (unsigned y = 0; y < vh && y < h; y++) {
+    for (unsigned y = 0; y < vh && y < h - top; y++) {
         cpu_physical_memory_read(yp + (uint64_t)y * ys, yrow, ys);
         if (!(y & 1)) {
             cpu_physical_memory_read(cp + (uint64_t)(y / 2) * cs, crow, cs);
         }
-        for (unsigned x = 0; x < vw && x < w; x++) {
+        for (unsigned x = 0; x < vw && x < w - left; x++) {
             int vy = yrow[x];
             int vu = crow[x & ~1u] - 128, vv = crow[(x & ~1u) + 1] - 128;
             int r = CLAMP(vy + ((359 * vv + 128) >> 8), 0, 255);
             int g = CLAMP(vy - ((88 * vu + 183 * vv + 128) >> 8), 0, 255);
             int b = CLAMP(vy + ((454 * vu + 128) >> 8), 0, 255);
 
-            dst[y * w + x] = (uint32_t)r << 16 | (uint32_t)g << 8 | b;
+            dst[(y + top) * w + x + left] =
+                (uint32_t)r << 16 | (uint32_t)g << 8 | b;
         }
     }
     if (!s->video_reported) {
@@ -643,12 +649,13 @@ static void zf_panel_frame(Z63Scanout *s, unsigned mode, const uint32_t *px,
     s->live = preview;
 }
 
-static void z63_scanout_update(void *opaque)
+/* Return true only when a guest ROI slot was fetched. */
+static bool z63_scanout_update(Z63Scanout *s)
 {
-    Z63Scanout *s = opaque;
     DisplaySurface *surf;
     unsigned mode, w, h, fmt, enable, slot, drawn = 0;
     unsigned ox, oy;
+    bool direct_enabled, video_drawn;
     uint32_t *dst;
 
     z63_scanout_pick(s);
@@ -662,26 +669,28 @@ static void z63_scanout_update(void *opaque)
                            w, h, mode,
                            mode ? Z63_DISP_R_W1 : Z63_DISP_R_W0,
                            mode ? Z63_DISP_R_H1 : Z63_DISP_R_H0);
-        return;
+        return false;
     }
     if ((z63_disp_reg(s, Z63_DISP_R_CONTROL + zf_scanout_output_delta(s)) & 3) != 3) {
         z63_scanout_refuse(s, "the output is not running (+%#x is %#x)",
                            Z63_DISP_R_CONTROL + zf_scanout_output_delta(s),
                            z63_disp_reg(s, Z63_DISP_R_CONTROL + zf_scanout_output_delta(s)));
-        return;
+        return false;
     }
     enable = z63_disp_reg(s, Z63_DISP_R_ROIEN) & 0x3ff;
-    if (!enable) {
+    /* Zf can run the direct image with all overlay slots disabled. */
+    direct_enabled = s->zf_outputs && (z63_disp_reg(s, 0x100) & 3) == 3;
+    if (!enable && !direct_enabled) {
         z63_scanout_refuse(s, "no ROI slot is enabled (+%#x is 0)",
                            Z63_DISP_R_ROIEN);
-        return;
+        return false;
     }
     fmt = z63_disp_reg(s, Z63_DISP_R_FORMAT) & 7;
-    if (fmt != 0 && fmt != 2 && fmt != 6) {
+    if (enable && fmt != 0 && fmt != 2 && fmt != 6) {
         z63_scanout_refuse(s, "pixel format %u (+%#x) is not one of the "
                            "three established (0, 2, 6)", fmt,
                            Z63_DISP_R_FORMAT);
-        return;
+        return false;
     }
     /*
      * The output LUT stage (+0x1530 bits 0 and 8; the three RGB tables and
@@ -705,7 +714,7 @@ static void z63_scanout_update(void *opaque)
     }
     surf = qemu_console_surface(s->con);
     if (!surf || surface_format(surf) != PIXMAN_x8r8g8b8) {
-        return;
+        return false;
     }
     if (s->back_size != (size_t)w * h) {
         s->back_size = (size_t)w * h;
@@ -713,7 +722,7 @@ static void z63_scanout_update(void *opaque)
     }
     dst = s->back;
     memset(dst, 0, (size_t)w * h * 4);
-    z63_scanout_video(s, w, h, dst);
+    video_drawn = z63_scanout_video(s, mode, w, h, dst);
 
     z63_disp_pair(z63_disp_reg(s, Z63_DISP_R_ORIGIN), &ox, &oy);
 
@@ -799,7 +808,7 @@ static void z63_scanout_update(void *opaque)
                      "so this shows what the planes contain, not what the "
                      "panel would show.", drawn);
     }
-    if (drawn) {
+    if (drawn || (direct_enabled && video_drawn)) {
         if (!s->first_frame_reported) {
             s->first_frame_reported = true;
             error_report("Z63_SCANOUT: first frame -- %ux%u mode %u format %u,"
@@ -818,24 +827,24 @@ static void z63_scanout_update(void *opaque)
         zf_panel_frame(s, mode, dst, w, h);
         dpy_gfx_update_full(s->con);
     }
+    return drawn != 0;
 }
 
 static void z63_scanout_tick(void *opaque)
 {
     Z63Scanout *s = opaque;
     Z63DispWin *u = &s->disp->unit[s->unit];
-    uint64_t before = s->frames_fetched;
-    bool latched;
+    bool latched, roi_fetched;
     unsigned delta;
 
     z63_scanout_pick(s);
     u = &s->disp->unit[s->unit];
     delta = zf_scanout_output_delta(s);
     latched = z63_scanout_latch(s);
-    z63_scanout_update(s);
+    roi_fetched = z63_scanout_update(s);
     if ((z63_disp_reg(s, Z63_DISP_R_CONTROL + zf_scanout_output_delta(s)) & 3) == 3) {
         u->words[(Z63_DISP_R_PEND0 + delta) / 4] |= 1;
-        if (s->frames_fetched != before) {
+        if (roi_fetched) {
             u->words[(Z63_DISP_R_PEND0 + delta) / 4] |= 0x10000;
             if (latched) {
                 u->words[Z63_DISP_R_LAYERREQ / 4] = 0;
