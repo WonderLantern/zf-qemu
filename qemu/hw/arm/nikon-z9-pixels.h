@@ -533,6 +533,15 @@ static void raw_pipeline_tick(void *opaque)
             s->engine1542_pending[14] |= 1;
         }
     }
+    if (!internal) {
+        memset(s->zf_video_preview_pairs, 0, sizeof(s->zf_video_preview_pairs));
+    } else {
+        /* Layout and ownership are known only after the entire DMA succeeds. */
+        bool small_nv12 = widths[1] == 1024 && heights[1] == 576 &&
+                          strides[1] == 1024 && halves[1];
+        s->zf_video_preview_pairs[bank][row].y = small_nv12 ? ys[1] : 0;
+        s->zf_video_preview_pairs[bank][row].uv = small_nv12 ? uvs[1] : 0;
+    }
     s->raw_pipeline_frames++;
     zf_mio_capture_frame(s); /* after every output DMA above succeeds */
     if (s->z63_raw_owed && --s->z63_raw_owed == 0) {
@@ -587,6 +596,26 @@ static void raw_pipeline_tick(void *opaque)
             " Y=%" PRIx64 ":%" PRIx64 ":%" PRIx64 " bank=%u pending=%x; functional Bayer output\n",
             s->raw_pipeline_frames, row, total, ys[0], ys[1], ys[2], bank, s->engine1542_pending[10]);
     }
+}
+
+bool z63_z9lab_has_video_preview_pair(Object *obj, hwaddr y, hwaddr uv);
+
+bool z63_z9lab_has_video_preview_pair(Object *obj, hwaddr y, hwaddr uv)
+{
+    NikonZ9State *s = NIKON_Z9_LAB(obj);
+
+    if (!y || !uv) {
+        return false;
+    }
+    for (unsigned bank = 0; bank < 2; bank++) {
+        for (unsigned row = 0; row < 4; row++) {
+            if (s->zf_video_preview_pairs[bank][row].y == y &&
+                s->zf_video_preview_pairs[bank][row].uv == uv) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 static bool get_raw_pipeline_model(Object *obj, Error **errp)

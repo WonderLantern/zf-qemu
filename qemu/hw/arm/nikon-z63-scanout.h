@@ -530,17 +530,34 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
                     ((uint64_t)(z63_disp_reg(s, 0x234) & 0xf) << 32);
     hwaddr yp, cp;
     unsigned left = 0, top = 0;
+    bool mismatched_video_pair = false;
+    unsigned source_w = vw, source_h = vh;
+    unsigned last_uv_row = UINT_MAX;
     g_autofree uint8_t *yrow = NULL, *crow = NULL;
     g_autofree char *why = NULL;
 
     if ((z63_disp_reg(s, 0x100) & 3) != 3) {
         return false;                           /* not enabled: black */
     }
-    yp = z63_scanout_phys(ybus, (uint64_t)ys * vh);
-    cp = z63_scanout_phys(cbus, (uint64_t)cs * ((vh + 1) / 2));
+    /* After an LCD-to-EVF switch, the guest can request the 1280x720
+     * presentation while the video model still DMA-writes 1024x576. Use
+     * the smaller layout only for the actual completed Y/UV pair that
+     * the display names. A new guest buffer uses its programmed layout. */
+    if (s->zf_outputs && mode == 1 && z63_z9lab && fmt == 4 &&
+        vw == 1280 && vh == 720 && ys == 1280 && cs == 1280 &&
+        z63_z9lab_has_video_preview_pair(z63_z9lab,
+                                        z63_scanout_phys(ybus, 1024 * 576),
+                                        z63_scanout_phys(cbus, 1024 * 288))) {
+        mismatched_video_pair = true;
+        source_w = ys = cs = 1024;
+        source_h = 576;
+    }
+    yp = z63_scanout_phys(ybus, (uint64_t)ys * source_h);
+    cp = z63_scanout_phys(cbus, (uint64_t)cs * ((source_h + 1) / 2));
     if (fmt != 4) {
         why = g_strdup_printf("format %u (+0x200), not 4", fmt);
-    } else if (!vw || !vh || (vw & 1) || ys < vw || cs < vw || !yp || !cp) {
+    } else if (!source_w || !source_h || (source_w & 1) || ys < source_w ||
+               cs < source_w || !yp || !cp) {
         why = g_strdup_printf("%ux%u, strides %u/%u, Y %#" PRIx64 " C %#"
                               PRIx64 " -- not a pair of planes in DRAM",
                               vw, vh, ys, cs, ybus, cbus);
@@ -561,13 +578,18 @@ static bool z63_scanout_video(Z63Scanout *s, unsigned mode,
     yrow = g_malloc(ys);
     crow = g_malloc(cs);
     for (unsigned y = 0; y < vh && y < h - top; y++) {
-        cpu_physical_memory_read(yp + (uint64_t)y * ys, yrow, ys);
-        if (!(y & 1)) {
-            cpu_physical_memory_read(cp + (uint64_t)(y / 2) * cs, crow, cs);
+        unsigned sy = mismatched_video_pair ? y * source_h / vh : y;
+        unsigned uv_row = sy / 2;
+
+        cpu_physical_memory_read(yp + (uint64_t)sy * ys, yrow, ys);
+        if (uv_row != last_uv_row) {
+            cpu_physical_memory_read(cp + (uint64_t)uv_row * cs, crow, cs);
+            last_uv_row = uv_row;
         }
         for (unsigned x = 0; x < vw && x < w - left; x++) {
-            int vy = yrow[x];
-            int vu = crow[x & ~1u] - 128, vv = crow[(x & ~1u) + 1] - 128;
+            unsigned sx = mismatched_video_pair ? x * source_w / vw : x;
+            int vy = yrow[sx];
+            int vu = crow[sx & ~1u] - 128, vv = crow[(sx & ~1u) + 1] - 128;
             int r = CLAMP(vy + ((359 * vv + 128) >> 8), 0, 255);
             int g = CLAMP(vy - ((88 * vu + 183 * vv + 128) >> 8), 0, 255);
             int b = CLAMP(vy + ((454 * vu + 128) >> 8), 0, 255);

@@ -100,6 +100,7 @@ bool z63_z9lab_read(Object *obj, hwaddr addr, unsigned size,
 bool z63_z9lab_write(Object *obj, hwaddr addr, uint64_t value,
                      unsigned size);
 uint64_t z63_z9lab_misses(Object *obj);
+bool z63_z9lab_has_video_preview_pair(Object *obj, hwaddr y, hwaddr uv);
 uint32_t z63_z9lab_isp199_config_mask(unsigned off);
 #include "hw/arm/nikon-zf-sensorif-aux-config.h"
 bool z63_z9lab_zf_aux_read(Object *obj, hwaddr addr, unsigned size, uint64_t *value);

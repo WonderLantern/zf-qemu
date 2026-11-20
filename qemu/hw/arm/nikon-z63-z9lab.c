@@ -647,6 +647,10 @@ struct NikonZ9State {
     uint64_t engine1530_starts, engine1530_stops;
     uint64_t raw_pipeline_video_frames, raw_pipeline_video_acks;
     uint64_t raw_pipeline_y[3], raw_pipeline_uv[3];
+    /* Completed 1024x576 NV12 video preview pairs, indexed by DMA slot. */
+    struct {
+        hwaddr y, uv;
+    } zf_video_preview_pairs[2][4];
     unsigned raw_pipeline_row;
     unsigned raw_pipeline_bank;
     uint64_t raw_pipeline_bank_written[2], raw_pipeline_batches, raw_pipeline_repeated_batches;
