@@ -19,6 +19,16 @@ GUI_MEDIA = USER_SD = USER_MICROSD = TEST_INPUT = TEST_RAW = None
 # Zf active image raster established by native 6048x4032 captures.
 SENSOR_WIDTH, SENSOR_HEIGHT = 6048, 4032
 
+# The mode lever is a power-on position, not a live control.  Flipping it on a
+# running body leaves the preview composer stalled: the firmware re-programs the
+# display slot with ROIEN(+0x2640)=0 and never sets it again, so the movie i
+# menu opens on screen 0xA7 and draws nothing.  A body that starts in the wanted
+# mode renders it normally, hence the restart in _switch_mode().
+MODE_LEVER = {'photo': 'idle', 'video': 'pos1', 'monochrome': 'pos2'}
+# Safety cap (host seconds since the launch) for throwing the lever: normally it
+# is thrown as soon as the display has armed its slot, see _apply_mode_lever().
+MODE_LEVER_DELAY = float(os.environ.get('ZF_MODE_LEVER_DELAY', '120'))
+
 def image_to_nz9raw(payload, target=None):
     """Convert every picture to a fixed 24.4 MP RGGB sensor-input frame."""
     target = Path(target or TEST_RAW)
@@ -93,6 +103,7 @@ class Session:
         self.log_path = None
         self.fn_held = False
         self.fn_locked = False
+        self.mode = 'photo'
         self.lens_path = CONFIG.state_dir / 'lens-settings.json'
         try:
             self.lens_settings = lens.validate(json.loads(self.lens_path.read_text()))
@@ -179,7 +190,12 @@ class Session:
                     pass
                 self.proc.poll()
             self._ensure_media()
-            self.run, self.proc = CONFIG.launch(TEST_RAW)
+            # Photo mode keeps Linux on CPU3 (the historical default); the
+            # movie modes need the core back or the preview compositor stops
+            # arming the display slots after the lever moves.
+            self.run, self.proc = CONFIG.launch(
+                TEST_RAW, ['li-cpu3=' + ('on' if self.mode == 'photo' else 'off')])
+            launched = time.monotonic()
             self.log_path = self.run / 'qemu.log'
             deadline = time.monotonic() + 90
             last_error = None
@@ -192,6 +208,19 @@ class Session:
                     if status.get('running'):
                         self.qmp('qom-set', {'path': '/machine', 'property': 'zf-lens-settings',
                                              'value': lens.qom_value(self.lens_settings)})
+                        if self.mode != 'photo':
+                            # Throw the lever as soon as the display slot is
+                            # armed (see _apply_mode_lever).  That window is
+                            # the only one that works: before the slot is armed
+                            # the movie pipeline never starts (13 s per frame),
+                            # and once the live-view plane is streaming the body
+                            # parks the OSD layer -- it writes ROIEN
+                            # (+0x2640) = 0 and never re-arms it, which is the
+                            # "movie mode has no i menu" symptom (see
+                            # _switch_mode).
+                            threading.Thread(target=self._apply_mode_lever,
+                                             args=(launched + MODE_LEVER_DELAY,),
+                                             daemon=True).start()
                         for level in ('1', '0'):
                             self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-pins', 'value': 'C5=' + level})
                             if level == '1': time.sleep(3)
@@ -235,7 +264,7 @@ class Session:
         # Publish transitions without waiting for the QMP/startup lock. Cache
         # dictionaries are replaced atomically by the capture worker.
         snapshot = {'run': str(self.run) if self.run else None, **self.cache,
-                    'lens_settings': dict(self.lens_settings)}
+                    'mode': self.mode, 'lens_settings': dict(self.lens_settings)}
         if self.lifecycle in {'starting', 'stopping', 'failed'}:
             snapshot['status'] = self.lifecycle
             if self.start_error:
@@ -243,7 +272,8 @@ class Session:
         elif not self.proc or self.proc.poll() is not None:
             snapshot['status'] = 'stopped' if self.run else 'not-started'
         if snapshot['status'] in ('starting', 'stopping', 'stopped', 'not-started', 'failed'):
-            snapshot.update(state={}, lcd=None, evf=None, native_lcd=None,
+            snapshot.update(state={'mcu-mode-lever': MODE_LEVER[self.mode]},
+                            lcd=None, evf=None, native_lcd=None,
                             native_evf=None, toplcd=None)
         return snapshot
 
@@ -275,6 +305,64 @@ class Session:
             self.fn_locked = False
         if self.capture_thread and self.capture_thread is not threading.current_thread():
             self.capture_thread.join(5)
+
+    def _slot_armed(self):
+        """True once the display has produced its first OSD frame.
+
+        That log line is the body's own progress marker for "the display slot is
+        programmed and has been composited once"; the movie pipeline only starts
+        after it, and the lever has to land between the two.
+        """
+        try:
+            with self.log_path.open('r', errors='replace') as stream:
+                for line in stream:
+                    if 'Z63_SCANOUT: first frame' in line:
+                        return True
+        except OSError:
+            pass
+        return False
+
+    def _apply_mode_lever(self, deadline):
+        """Throw the lever as soon as the display slot is armed.
+
+        Neither host seconds nor a live-view frame count work: both land either
+        side of the window depending on host load.  Before the slot is armed the
+        movie pipeline never starts; once the live-view plane is streaming the
+        body parks the OSD layer (ROIEN +0x2640 stays 0) and the movie i menu
+        never appears.  `deadline` is only a safety cap.
+        """
+        while time.monotonic() < deadline:
+            if self._slot_armed():
+                # A few slot composites have to happen first: throwing the
+                # lever on the very same log line as "first frame" parks the
+                # OSD layer as well (measured: lever at +1 line -> no HUD).
+                time.sleep(.5)
+                break
+            time.sleep(.05)
+        with self.lock:
+            if not (self.proc and self.proc.poll() is None):
+                return
+            try:
+                self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-mode-lever',
+                                     'value': MODE_LEVER[self.mode]})
+            except Exception as exc:
+                self.start_error = f'mode lever: {exc!r}'
+
+    def _switch_mode(self, mode):
+        """Restart the session so the body boots in `mode` (see MODE_LEVER)."""
+        self.mode = mode
+        self.lifecycle = 'starting'
+        threading.Thread(target=self._restart_worker, daemon=True).start()
+        return {'accepted': True, 'kind': 'lever', 'mode': mode,
+                'restarted': True, 'pending': True}
+
+    def _restart_worker(self):
+        try:
+            self.stop()
+            self.start()
+        except Exception as exc:
+            self.start_error = repr(exc)
+            self.lifecycle = 'failed'
 
     def _set_button(self, value):
         self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-button', 'value': value})
@@ -371,6 +459,14 @@ class Session:
         if not self.proc or self.proc.poll() is not None:
             raise RuntimeError('QEMU is not running')
         kind = body.get('kind')
+        if kind == 'lever':
+            wanted = body.get('value')
+            if wanted not in MODE_LEVER:
+                raise ValueError('unsupported mode lever')
+            if wanted != self.mode:
+                return self._switch_mode(wanted)
+            if not self.proc or self.proc.poll() is not None:
+                return {'accepted': True, 'kind': 'lever', 'mode': wanted, 'pending': True}
         with self.lock:
             if kind == 'fn':
                 phase = body.get('phase')
@@ -453,6 +549,8 @@ class Session:
         return {'row0': values[0], 'row2': values[1], 'row5': values[2]}
 
     def _capture_loop(self):
+        # 0 disables the snapshot entirely (see ZF_GUI_CAPTURE_INTERVAL).
+        interval = float(os.environ.get('ZF_GUI_CAPTURE_INTERVAL', '0.333'))
         while not self.stop_capture.is_set() and self.proc and self.proc.poll() is None:
             began = time.monotonic()
             try:
@@ -470,11 +568,11 @@ class Session:
                     for path in (lcd_path, evf_path, prefix.with_name(prefix.name + '.json')):
                         try: path.unlink()
                         except FileNotFoundError: pass
-                    if 'zf-panel-snapshot' in names:
+                    if interval > 0 and 'zf-panel-snapshot' in names:
                         self.qmp('qom-set', {'path': '/machine', 'property': 'zf-panel-snapshot', 'value': str(prefix)})
                     lcd = ppm_png(lcd_path) if lcd_path.exists() else b''
                     evf = ppm_png(evf_path) if evf_path.exists() else b''
-                    if not lcd:
+                    if interval > 0 and not lcd:
                         ppm = self.run / 'gui-screen.ppm'
                         self.qmp('screendump', {'filename': str(ppm)})
                         lcd = ppm_png(ppm) if ppm.exists() else b''
@@ -486,7 +584,7 @@ class Session:
                                       'toplcd': state.get('zf-toplcd-text') or state.get('zf-toplcd-state'), 'updated': time.time()}
             except Exception as exc:
                 with self.lock: self.cache = {'status': 'capture-error', 'error': repr(exc), 'updated': time.time()}
-            time.sleep(max(0, 1 / 3 - (time.monotonic() - began)))
+            time.sleep(max(0, interval - (time.monotonic() - began)) if interval > 0 else 1.0)
 
     def press(self, key, repeat=1, interval=.26):
         allowed = {'menu', 'up', 'down', 'left', 'right', 'ok', 'play', 'delete', 'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie', 'display-mode', 'fn', 'half-shutter', 'shutter'}

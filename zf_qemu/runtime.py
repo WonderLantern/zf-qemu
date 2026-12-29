@@ -135,13 +135,28 @@ class Configuration:
 
     def command(self, run, identities, sensor_input, options=()):
         """Build both frontends' command, always including the validated LI."""
+        # `li-cpu3=on|off` is a private switch (never forwarded to QEMU): it
+        # decides whether Linux takes the body's fourth core.
+        options = list(options)
+        cpu3 = os.environ.get('ZF_LI_CPU3', '')
+        for option in list(options):
+            if option.startswith('li-cpu3='):
+                cpu3 = '1' if option.split('=', 1)[1] == 'on' else '0'
+                options.remove(option)
         for path in (*self.inputs.values(), run, sensor_input):
             if any(char in str(path) for char in ',\n\r'):
                 raise ValueError('Input and state paths cannot contain commas or newlines')
         machine = ['nikon-zf', 'loader=' + str(self.inputs['loader']),
                    'snor-user=' + str(self.inputs['snor_user']), 'image-in-dram=off',
-                   'li-image=' + str(self.inputs['li']), 'cpu3-entry=0xa07800000', 'li-wait-ipc=off',
+                   'li-image=' + str(self.inputs['li']), 'li-wait-ipc=off',
                    'mcu-image=' + str(self.inputs['mcu']), 'battery-standin=on']
+        if cpu3 == '1':
+            # The body asks for CPU3 as a fourth RTOS core.  Handing it to
+            # Linux (cpu3-entry) starves the body: with that stand-in the
+            # preview compositor never re-arms after a mode-lever change,
+            # so the movie i menu never draws.  The body
+            # keeps CPU3 unless ZF_LI_CPU3=1 asks for the stand-in.
+            machine.append('cpu3-entry=0xa07800000')
         if 'nand' in self.inputs:
             shutil.copyfile(self.inputs['nand'], run / 'nand-working.img')
             machine.append('nand=' + str(run / 'nand-working.img'))
