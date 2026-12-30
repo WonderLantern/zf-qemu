@@ -6,9 +6,9 @@
  * from replay and EG disassembly: 0x202 during setup, 0xA02 at recording
  * start (mask 0x0A) and 0x202 again afterwards; the settled value is 0x2.
  * The 0x3802/0x3801 words seen around preview/stop transitions carry mask
- * 0x38 (word bit 9 clear) and are written when this gate is not gating
- * frames. Accept the settled word and any word whose feature mask carries
- * bit 1 (word bit 9); reject other unbound values here. */
+ * 0x38 (word bit 9 clear), so this predicate does not admit them. Accept the
+ * settled word and any word whose feature mask carries bit 1 (word bit 9);
+ * reject other unbound values. */
 #ifndef NIKON_Z9_SUPPLIER_GATE_H
 #define NIKON_Z9_SUPPLIER_GATE_H
 
