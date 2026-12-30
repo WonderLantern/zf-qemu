@@ -357,6 +357,10 @@ class Session:
             snapshot['status'] = {'running': False, 'status': 'paused'}
         elif not self.proc or self.proc.poll() is not None:
             snapshot['status'] = 'stopped' if self.run else 'not-started'
+        elif self.lifecycle == 'running' and self.cache.get('status') in (None, '', 'not-started', 'stopped'):
+            # The capture worker updates the cache after its first screenshot;
+            # report running immediately once start() has returned success.
+            snapshot['status'] = {'running': True, 'status': 'running'}
         if snapshot['status'] in ('starting', 'stopping', 'stopped', 'not-started', 'failed'):
             snapshot.update(state={'mcu-mode-lever': MODE_LEVER[self.mode]},
                             lcd=None, evf=None, native_lcd=None,

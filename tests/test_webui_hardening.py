@@ -357,6 +357,29 @@ class SessionHardeningTests(unittest.TestCase):
                 self.assertEqual(session.snapshot()['frame_version'], 0)
                 self.assertEqual(session.snapshot()['session'], 'test-session')
 
+    def test_snapshot_reports_running_before_the_first_captured_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(gui_server, 'CONFIG', fake_config(directory)):
+                session = gui_server.Session()
+            session.proc = Mock()
+            session.proc.poll.return_value = None
+            session.run = Path(directory) / 'run'
+            session.lifecycle = 'running'
+            self.assertEqual(session.cache['status'], 'not-started')
+            self.assertEqual(session.snapshot()['status'],
+                             {'running': True, 'status': 'running'})
+            # A real capture error must not be hidden by the startup fallback.
+            session.cache['status'] = 'capture-error'
+            session.cache['error'] = 'boom'
+            snapshot = session.snapshot()
+            self.assertEqual(snapshot['status'], 'capture-error')
+            self.assertEqual(snapshot['error'], 'boom')
+            # A paused session is still reported paused.
+            session.cache['status'] = {'running': True, 'status': 'running'}
+            session.paused = True
+            self.assertEqual(session.snapshot()['status'],
+                             {'running': False, 'status': 'paused'})
+
     def test_card_operations_take_the_idle_guard(self):
         with tempfile.TemporaryDirectory() as directory:
             config = runtime.Configuration({}, Path('/bin/true'), Path('/bin/true'), Path(directory), {})
