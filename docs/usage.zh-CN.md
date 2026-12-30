@@ -46,6 +46,7 @@ WLSD SDIO 卡模型提供 BCM43455 的 SDIO/背板/F2 控制面应答（模型�
 
 1. `insmod /lib/modules/$(uname -r)/kernel/drivers/mmc/host/sdhci-nikon.ko`：brcmfmac 绑定并打印 `Firmware: BCM4345/6 ... zfqemu`，注册 `wlan0`，MAC 为合成的 `02:00:00:00:00:01`。
 2. 查看与拉起：`ls /sys/class/net`、`cat /sys/class/net/wlan0/address`、`iw dev`（channel 1 / 2412 MHz / 20 MHz、txpower 20.00 dBm）、`ip link set wlan0 up`、`iw list`（Band 1 信道 1–14、Band 2 信道 34–165，共 43 条频率；信道 14/34/38/42/46 在 up 后可能短暂显示 disabled，其余显示 20.0 dBm）。
-3. 边界：`iw dev wlan0 scan` 在 `escan` iovar 处返回错误；扫描、关联、固件事件与 802.11 数据通路未建模，下载的固件未执行；未关联时 `ip link show wlan0` 为 `NO-CARRIER`。
+3. 扫描：`iw dev wlan0 scan`。模型接受 `escan` iovar（以及扫描取消 dcmd 50），在控制响应之后按 QEMU 虚拟时钟延迟 500 ms 投递一条合成 `BRCMF_E_ESCAN_RESULT`(69) 部分结果（单个 BSS：SSID `zf-qemu-ap`、BSSID `02:1a:2b:3c:4d:5e`、2.4 GHz 信道 1 / 2412 MHz、100 TU、-45 dBm、8 个速率）和一条成功完成事件；`iw` 随即结束并列出该 BSS。延迟模拟真实扫描耗时，同时让客体 `iw` 在触发命令返回后完成对 cfg80211 scan 组播组的订阅（立即投递会与订阅竞态，`iw` 可能阻塞在 recvmsg）。这是固定的模型侧 dongle 仿真：不校验请求的 SSID/信道、不做结果过滤，下载的固件未执行。
+4. 边界：关联、其余固件事件与 802.11 数据通路未建模；未关联时 `ip link show wlan0` 为 `NO-CARRIER`。
 
-模型的可观测计数通过 QEMU QOM 只读属性 `sdio-stats` 读取（QMP `qom-get` 查询 `nikon-sdio-wifi` 对象的 `sdio-stats`，含 `ctl_ok/ctl_err/ctl_tail`、`clm_chunks/clm_bytes`、`f2_tx_frames/f2_rx_frames`、`irq_asserts` 等）。
+模型的可观测计数通过 QEMU QOM 只读属性 `sdio-stats` 读取（QMP `qom-get` 查询 `nikon-sdio-wifi` 对象的 `sdio-stats`，含 `ctl_ok/ctl_err/ctl_tail`、`clm_chunks/clm_bytes`、`f2_tx_frames/f2_rx_frames`、`escan_req/escan_events`、`irq_asserts` 等；每轮扫描 `escan_events` 增 2（部分结果 + 完成事件））。

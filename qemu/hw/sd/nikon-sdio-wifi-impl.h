@@ -13,8 +13,9 @@
  * iovars with synthetic values, queues SDPCM control responses in the
  * Function 2 read FIFO and raises the SDIO card interrupt through CCCR
  * INTx, the SDIO core intstatus register and the card-int line to SDHCI.
- * Data-channel frames and events are parsed and dropped; there is still no
- * scan, association or 802.11 data path.
+ * Data-channel frames are parsed and dropped. SET_VAR "escan" schedules a
+ * synthetic scan-result event pair so the guest scanner completes; there is
+ * still no real radio scan, association or 802.11 data path.
  *
  * The register layout and behaviour were derived from the Linux 4.14
  * sdhci-nikon and brcmfmac sources shipped for this camera; the comments
@@ -26,6 +27,7 @@
 
 #include "hw/sd/nikon-sdio-wifi.h"
 #include "hw/sd/nikon-sdio-wifi-ctl.h"
+#include "qemu/timer.h"
 
 #define NSW_FN0_SIZE            0x4000u
 #define NSW_MISC_BASE           0x10000u
@@ -49,6 +51,12 @@
 #define NSW_SDIO_FRAME_IND      (1u << 6) /* I_HMB_SW2 / I_HMB_FRAME_IND */
 #define NSW_CCCR_IENX           0x04u
 #define NSW_CCCR_INTX           0x05u
+
+/* Delay before a started scan posts its synthetic result events.  Real
+ * firmware takes a channel dwell time to scan; posting instantly also races
+ * userspace subscribing to the cfg80211 scan multicast group after its
+ * trigger command returns (iw subscribes only in listen_events). */
+#define NSW_ESCAN_DELAY_NS      (500ull * 1000ull * 1000ull)
 
 #define NSW_CC_SIZE             0x700u
 #define NSW_SDIO_REGS_SIZE      0x200u
@@ -79,6 +87,11 @@ typedef struct NikonSdioWifiState {
     uint8_t f2_tx_buf[NSW_F2_TX_SIZE];
     uint32_t f2_tx_len;
     uint8_t card_int_level;
+
+    QEMUTimer *escan_timer;
+    bool escan_pending;
+    uint8_t escan_seq;
+    uint16_t escan_sync_id;
 
     bool xfer_active;
     bool xfer_write;
@@ -145,6 +158,8 @@ typedef struct NikonSdioWifiState {
     uint32_t stat_clm_bytes;
     uint32_t stat_clm_done;
     int32_t stat_clm_status;
+    uint64_t stat_escan_req;
+    uint64_t stat_escan_events;
     char stat_ctl_tail[32][48];
     uint32_t stat_ctl_tail_pos;
     uint32_t stat_ctl_tail_count;
@@ -317,6 +332,12 @@ static void nsw_reset_state(NikonSdioWifiState *s)
     s->f2_rx_head = 0;
     s->f2_rx_len = 0;
     s->f2_tx_len = 0;
+    s->escan_pending = false;
+    s->escan_seq = 0;
+    s->escan_sync_id = 0;
+    if (s->escan_timer) {
+        timer_del(s->escan_timer);
+    }
     s->stat_f2_last_len = 0;
     s->stat_f2_last_addr = 0;
     s->stat_f2_tx_frames = 0;
@@ -701,6 +722,10 @@ static void nsw_fn1_write8(NikonSdioWifiState *s, uint32_t addr, uint8_t val)
  * frames, answers the bring-up dcmds/iovars with synthetic values, queues
  * one SDPCM control response in the F2 read FIFO and asserts the SDIO card
  * interrupt through the SDIO core intstatus register and CCCR INTx.
+ * SET_VAR "escan" additionally schedules one synthetic
+ * BRCMF_E_ESCAN_RESULT partial result (one BSS) and one success completion
+ * event on SDPCM event channel (1) after NSW_ESCAN_DELAY_NS, so the guest
+ * scanner can complete against model data.
  * Data-channel frames are parsed and dropped.
  */
 
@@ -785,6 +810,84 @@ static void nsw_f2_send_control(NikonSdioWifiState *s, uint8_t seq,
     nsw_update_card_irq(s);
 }
 
+/* Queue the synthetic scan result after the escan control response.  Both
+ * event frames are zero-padded to the span brcmf_sdio_readframes() consumes
+ * (64-byte first read plus aligned remainder), so the next SDPCM header
+ * starts exactly where the driver expects it. */
+static void nsw_f2_send_escan_events(NikonSdioWifiState *s, uint8_t seq,
+                                     uint16_t sync_id)
+{
+    uint8_t payload[256];
+    uint8_t frame[512];
+    uint32_t plen, flen, span;
+    uint8_t window = (uint8_t)(seq + 16u);
+    bool queued = false;
+
+    plen = nsw_escan_result_build(payload, sizeof(payload), sync_id);
+    if (plen != 0) {
+        flen = nsw_event_frame_build(frame, sizeof(frame),
+                                     (uint8_t)(seq + 1u), window,
+                                     NSW_EVENT_CODE_ESCAN_RESULT,
+                                     NSW_EVENT_STATUS_PARTIAL,
+                                     payload, plen);
+        if (flen != 0) {
+            span = nsw_f2_read_span(flen);
+            if (span <= sizeof(frame)) {
+                memset(frame + flen, 0, span - flen);
+                if (nsw_f2_rx_push(s, frame, span)) {
+                    s->stat_f2_rx_frames++;
+                    s->stat_escan_events++;
+                    queued = true;
+                }
+            }
+        }
+    }
+    flen = nsw_event_frame_build(frame, sizeof(frame),
+                                 (uint8_t)(seq + 2u), window,
+                                 NSW_EVENT_CODE_ESCAN_RESULT,
+                                 NSW_EVENT_STATUS_SUCCESS, NULL, 0);
+    if (flen != 0) {
+        span = nsw_f2_read_span(flen);
+        if (span <= sizeof(frame)) {
+            memset(frame + flen, 0, span - flen);
+            if (nsw_f2_rx_push(s, frame, span)) {
+                s->stat_f2_rx_frames++;
+                s->stat_escan_events++;
+                queued = true;
+            }
+        }
+    }
+    if (queued) {
+        s->sdio_regs[NSW_SDIO_INTSTATUS_OFF >> 2] |= NSW_SDIO_FRAME_IND;
+        nsw_update_card_irq(s);
+    }
+}
+
+static void nsw_f2_escan_timer_cb(void *opaque)
+{
+    NikonSdioWifiState *s = opaque;
+
+    if (!s->escan_pending) {
+        return;
+    }
+    s->escan_pending = false;
+    nsw_f2_send_escan_events(s, s->escan_seq, s->escan_sync_id);
+}
+
+static void nsw_f2_queue_escan(NikonSdioWifiState *s, uint8_t seq,
+                               uint16_t sync_id)
+{
+    if (!s->escan_timer) {
+        nsw_f2_send_escan_events(s, seq, sync_id);
+        return;
+    }
+    s->escan_pending = true;
+    s->escan_seq = seq;
+    s->escan_sync_id = sync_id;
+    timer_mod(s->escan_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + NSW_ESCAN_DELAY_NS);
+}
+
 static void nsw_ctl_tail_add(NikonSdioWifiState *s, uint32_t cmd,
                              const char *name, int32_t status)
 {
@@ -829,6 +932,8 @@ static void nsw_f2_control(NikonSdioWifiState *s, uint8_t seq,
     const uint8_t *pay;
     uint32_t avail;
     char rec_name[24] = "-";
+    bool escan_started = false;
+    uint16_t escan_sync_id = 0;
 
     if (plen < 16) {
         return;
@@ -1020,6 +1125,19 @@ static void nsw_f2_control(NikonSdioWifiState *s, uint8_t seq,
                         error = true;
                         fw_status = -23;
                     }
+                } else if (!strcmp(name, "escan")) {
+                    /* struct brcmf_escan_params_le: version (le32),
+                     * action (le16), sync_id (le16), scan params.  Every
+                     * SET starts a synthetic scan whose result is queued
+                     * NSW_ESCAN_DELAY_NS after the control response. */
+                    if (vlen >= 8) {
+                        escan_started = true;
+                        escan_sync_id = nsw_le16_get(val + 6);
+                        s->stat_escan_req++;
+                    } else {
+                        error = true;
+                        fw_status = -23;
+                    }
                 } else if (!strcmp(name, "bus:txglom") ||
                     !strcmp(name, "bus:txglomalign") ||
                     !strcmp(name, "mpc") ||
@@ -1067,13 +1185,14 @@ static void nsw_f2_control(NikonSdioWifiState *s, uint8_t seq,
         nsw_le32_put(out, 0x14e4u);
         nsw_le32_put(out + 4, 0xa9bfu);
         outlen = 68;
-    } else if (cmd == 2 || cmd == 10 || cmd == 20 || cmd == 55 ||
-               cmd == 57 || cmd == 86 || cmd == 185 || cmd == 187 ||
-               cmd == 219 || cmd == 258) {
+    } else if (cmd == 2 || cmd == 10 || cmd == 20 || cmd == 50 ||
+               cmd == 55 || cmd == 57 || cmd == 86 || cmd == 185 ||
+               cmd == 187 || cmd == 219 || cmd == 258) {
         /* Accepted set dcmds: 2 BRCMF_C_UP, 10 SET_PROMISC,
-         * 20 SET_INFRA, 55 SET_ROAM_TRIGGER, 57 SET_ROAM_DELTA,
-         * 86 SET_PM, 185 SET_SCAN_CHANNEL_TIME, 187 SET_SCAN_UNASSOC_TIME,
-         * 219 SET_FAKEFRAG, 258 SET_SCAN_PASSIVE_TIME */
+         * 20 SET_INFRA, 50 SCAN abort, 55 SET_ROAM_TRIGGER,
+         * 57 SET_ROAM_DELTA, 86 SET_PM, 185 SET_SCAN_CHANNEL_TIME,
+         * 187 SET_SCAN_UNASSOC_TIME, 219 SET_FAKEFRAG,
+         * 258 SET_SCAN_PASSIVE_TIME */
         s->stat_ctl_other++;
     } else {
         s->stat_ctl_other++;
@@ -1093,6 +1212,9 @@ static void nsw_f2_control(NikonSdioWifiState *s, uint8_t seq,
     nsw_ctl_tail_add(s, cmd, rec_name, error ? fw_status : 0);
     nsw_f2_send_control(s, seq, cmd, flags, out, outlen,
                         error ? fw_status : 0, error);
+    if (escan_started && !error) {
+        nsw_f2_queue_escan(s, seq, escan_sync_id);
+    }
 }
 
 static void nsw_f2_tx_parse(NikonSdioWifiState *s)
@@ -1485,6 +1607,7 @@ static char *nsw_stats_get(Object *obj, Error **errp)
         ",\"ctl_tail\":[%s]"
         ",\"clm_chunks\":%" PRIu32 ",\"clm_bytes\":%" PRIu32
         ",\"clm_done\":%" PRIu32 ",\"clm_status\":%" PRId32
+        ",\"escan_req\":%" PRIu64 ",\"escan_events\":%" PRIu64
         ",\"irq_asserts\":%" PRIu64 ",\"irq_level\":%" PRIu32 "}",
         s->stat_cmd52_rd, s->stat_cmd52_wr,
         s->stat_cmd53_rd, s->stat_cmd53_wr,
@@ -1517,6 +1640,7 @@ static char *nsw_stats_get(Object *obj, Error **errp)
         s->stat_ctl_last_len, s->stat_last_iovar, tail,
         s->stat_clm_chunks, s->stat_clm_bytes,
         s->stat_clm_done, s->stat_clm_status,
+        s->stat_escan_req, s->stat_escan_events,
         s->stat_irq_asserts, s->stat_irq_level);
 }
 
@@ -1526,8 +1650,19 @@ static void nsw_instance_init(Object *obj)
     NikonSdioWifiState *s = nsw_from_sd(sd);
 
     nsw_reset_state(s);
+    s->escan_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                  nsw_f2_escan_timer_cb, s);
     qdev_init_gpio_out(DEVICE(obj), &s->card_irq, 1);
     object_property_add_str(obj, "sdio-stats", nsw_stats_get, NULL);
+}
+
+static void nsw_instance_finalize(Object *obj)
+{
+    SDState *sd = SDMMC_COMMON(obj);
+    NikonSdioWifiState *s = nsw_from_sd(sd);
+
+    timer_free(s->escan_timer);
+    s->escan_timer = NULL;
 }
 
 static void nsw_class_init(ObjectClass *klass, const void *data)
@@ -1558,6 +1693,7 @@ static const TypeInfo nikon_sdio_wifi_types[] = {
         .parent = TYPE_SD_CARD,
         .instance_size = sizeof(NikonSdioWifiState),
         .instance_init = nsw_instance_init,
+        .instance_finalize = nsw_instance_finalize,
         .class_init = nsw_class_init,
     },
 };

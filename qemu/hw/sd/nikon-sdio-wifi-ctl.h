@@ -16,6 +16,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #define NSW_F2_FIRSTREAD 64u
 #define NSW_F2_BLOCKSIZE 512u
@@ -170,6 +171,164 @@ static inline bool nsw_clm_dload_parse(const uint8_t *val, uint32_t vlen,
     out->end = (dflag & 0x0004u) != 0;
     out->bytes = dlen;
     return true;
+}
+
+/* Broadcom event and escan result wire builders.  The layout mirrors the
+ * Linux brcmfmac SDIO receive path (v5.4 backport used by the guest):
+ *   SDPCM hw+sw header (12) + BCDC header (4) + eth header (14) +
+ *   brcm_ethhdr (10) + brcmf_event_msg_be (48, big-endian fields) +
+ *   event payload.
+ * The synthetic scan result carries one BSS record (128-byte fixed part
+ * plus 25 bytes of IEs) in BRCMF_E_ESCAN_RESULT (69). */
+#define NSW_SDPCM_HDRLEN          12u
+#define NSW_SDPCM_EVENT_CHANNEL   1u
+#define NSW_BCDC_HDRLEN           4u
+#define NSW_EVENT_HDRLEN          72u /* eth + brcm_ethhdr + event_msg_be */
+#define NSW_EVENT_FRAME_HDRLEN    (NSW_SDPCM_HDRLEN + NSW_BCDC_HDRLEN + \
+                                   NSW_EVENT_HDRLEN)
+#define NSW_BSS_INFO_LEN          128u
+#define NSW_ESCAN_FIXED_LEN       12u
+#define NSW_BSS_INFO_VERSION      109u
+#define NSW_EVENT_CODE_ESCAN_RESULT 69u
+#define NSW_EVENT_STATUS_SUCCESS  0u
+#define NSW_EVENT_STATUS_PARTIAL  8u
+
+static inline void nsw_be16_put(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)v;
+}
+
+static inline void nsw_be32_put(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24);
+    p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);
+    p[3] = (uint8_t)v;
+}
+
+/* Build one synthetic BSS wrapped in struct brcmf_escan_result_le:
+ * buflen, version=1, sync_id (echoed), bss_count=1, then a
+ * struct brcmf_bss_info_le (version 109, length 128 + IE bytes) describing
+ * an open 2.4 GHz ESS named "zf-qemu-ap" on channel 1 with IE bytes for
+ * SSID, Supported Rates and DS Parameter Set.  Returns the byte count or
+ * 0 when maxlen is too small. */
+static inline uint32_t nsw_escan_result_build(uint8_t *out, uint32_t maxlen,
+                                              uint16_t sync_id)
+{
+    static const uint8_t bssid[6] = { 0x02, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e };
+    static const uint8_t ssid[10] = {
+        'z', 'f', '-', 'q', 'e', 'm', 'u', '-', 'a', 'p'
+    };
+    static const uint8_t rates[8] = {
+        0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24
+    };
+    const uint32_t ie_len = 2u + sizeof(ssid) + 2u + sizeof(rates) + 3u;
+    const uint32_t bss_len = NSW_BSS_INFO_LEN + ie_len;
+    const uint32_t result_len = NSW_ESCAN_FIXED_LEN + bss_len;
+    uint8_t *bi;
+    uint32_t off;
+
+    if (maxlen < result_len) {
+        return 0;
+    }
+    memset(out, 0, result_len);
+    /* struct brcmf_escan_result_le */
+    nsw_le32_put(out + 0, result_len);
+    nsw_le32_put(out + 4, 1u);
+    nsw_le16_put(out + 8, sync_id);
+    nsw_le16_put(out + 10, 1u);
+    bi = out + NSW_ESCAN_FIXED_LEN;
+    /* struct brcmf_bss_info_le (offsets verified against the arm64 layout) */
+    nsw_le32_put(bi + 0, NSW_BSS_INFO_VERSION);
+    nsw_le32_put(bi + 4, bss_len);
+    memcpy(bi + 8, bssid, sizeof(bssid));
+    nsw_le16_put(bi + 14, 100u);                    /* beacon_period */
+    nsw_le16_put(bi + 16, 0x0001u);                 /* capability: ESS */
+    bi[18] = (uint8_t)sizeof(ssid);
+    memcpy(bi + 19, ssid, sizeof(ssid));
+    nsw_le32_put(bi + 52, (uint32_t)sizeof(rates)); /* rateset.count */
+    memcpy(bi + 56, rates, sizeof(rates));
+    nsw_le16_put(bi + 72, 0x1001u);   /* chanspec: 2G channel 1, 20 MHz */
+    bi[76] = 2u;                      /* dtim_period */
+    nsw_le16_put(bi + 78, (uint16_t)(int16_t)-45);  /* RSSI in dBm */
+    bi[80] = (uint8_t)(int8_t)-90;    /* phy_noise */
+    bi[88] = 1u;                      /* ctl_ch */
+    nsw_le16_put(bi + 116, (uint16_t)NSW_BSS_INFO_LEN); /* ie_offset */
+    nsw_le32_put(bi + 120, ie_len);
+    nsw_le16_put(bi + 124, 45u);      /* SNR */
+    off = NSW_BSS_INFO_LEN;
+    bi[off++] = 0u;                   /* SSID IE */
+    bi[off++] = (uint8_t)sizeof(ssid);
+    memcpy(bi + off, ssid, sizeof(ssid));
+    off += sizeof(ssid);
+    bi[off++] = 1u;                   /* Supported Rates IE */
+    bi[off++] = (uint8_t)sizeof(rates);
+    memcpy(bi + off, rates, sizeof(rates));
+    off += sizeof(rates);
+    bi[off++] = 3u;                   /* DS Parameter Set IE */
+    bi[off++] = 1u;
+    bi[off++] = 1u;                   /* channel 1 */
+    return result_len;
+}
+
+/* Build one SDPCM event-channel frame carrying a Broadcom firmware event
+ * (struct brcmf_event + payload).  seq/window are the SDPCM sequence byte
+ * and tx window advertised in the software header.  Returns the frame
+ * length (header 88 + payload_len) or 0 when it does not fit. */
+static inline uint32_t nsw_event_frame_build(uint8_t *frame, uint32_t maxlen,
+                                             uint8_t seq, uint8_t window,
+                                             uint32_t event_code,
+                                             uint32_t status,
+                                             const uint8_t *payload,
+                                             uint32_t payload_len)
+{
+    static const uint8_t ifaddr[6] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x01 };
+    static const uint8_t bssid[6] = { 0x02, 0x1a, 0x2b, 0x3c, 0x4d, 0x5e };
+    static const char ifname[] = "wlan0";
+    uint32_t frame_len;
+
+    if (payload_len > 0xFFFFu) {
+        return 0;
+    }
+    frame_len = NSW_EVENT_FRAME_HDRLEN + payload_len;
+    if (frame_len > maxlen) {
+        return 0;
+    }
+    memset(frame, 0, frame_len);
+    /* SDPCM header: little-endian length and complement, channel 1 */
+    nsw_le16_put(frame + 0, (uint16_t)frame_len);
+    nsw_le16_put(frame + 2, (uint16_t)~frame_len);
+    frame[4] = seq;
+    frame[5] = NSW_SDPCM_EVENT_CHANNEL;
+    frame[6] = 0u;                    /* next frame length = 16 * 0 */
+    frame[7] = NSW_SDPCM_HDRLEN;      /* data offset */
+    frame[8] = 0u;                    /* flow-control bits */
+    frame[9] = window;                /* tx sequence window */
+    /* BCDC header: protocol version 2, ifidx 0, no fws header bytes */
+    frame[12] = 0x20u;
+    /* Ethernet header */
+    memcpy(frame + 16, ifaddr, sizeof(ifaddr));
+    memcpy(frame + 22, bssid, sizeof(bssid));
+    frame[28] = 0x88u;
+    frame[29] = 0x6cu;                /* ETH_P_LINK_CTL, big-endian */
+    /* struct brcm_ethhdr */
+    frame[31] = 0x01u;                /* subtype */
+    frame[36] = 0x10u;                /* Broadcom OUI 00:10:18 */
+    frame[37] = 0x18u;
+    frame[39] = 0x01u;                /* BCMILCP_BCM_SUBTYPE_EVENT */
+    /* struct brcmf_event_msg_be */
+    nsw_be16_put(frame + 40, 2u);     /* version */
+    nsw_be32_put(frame + 44, event_code);
+    nsw_be32_put(frame + 48, status);
+    nsw_be32_put(frame + 60, payload_len);
+    memcpy(frame + 64, bssid, sizeof(bssid)); /* addr */
+    memcpy(frame + 70, ifname, sizeof(ifname) - 1);
+    /* ifidx (86) and bsscfgidx (87) remain zero */
+    if (payload_len) {
+        memcpy(frame + NSW_EVENT_FRAME_HDRLEN, payload, payload_len);
+    }
+    return frame_len;
 }
 
 #endif /* HW_SD_NIKON_SDIO_WIFI_CTL_H */
