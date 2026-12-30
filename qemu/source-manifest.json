@@ -330,6 +330,9 @@
     "hw/pci-host/designware.c": {
       "upstream_sha256": "4d5193d4352a728b9f47ad094c5299e0911bace8e1b4c6da1190aa1eccf0b0cd"
     },
+    "hw/sd/nikon-sdio-wifi-impl.h": {
+      "upstream_sha256": null
+    },
     "hw/sd/sd.c": {
       "upstream_sha256": "237c29a36cb2fee6ae57aab700c4c4772a4b6c9455268ade83a1ec2be0ccbbc7"
     },
@@ -341,6 +344,9 @@
     },
     "include/hw/pci-host/designware.h": {
       "upstream_sha256": "2b9fa3e96d0d54d1b2db3915d33684c61ff28cd15f86a6f452e5a30817e149e9"
+    },
+    "include/hw/sd/nikon-sdio-wifi.h": {
+      "upstream_sha256": null
     },
     "include/hw/timer/stm32f2xx_timer.h": {
       "upstream_sha256": "dbeec8f54232b7c5014466912252c449323018b5a98951750d8d1ca48dc5f411"

@@ -3259,3 +3259,5 @@ static const TypeInfo sd_types[] = {
 };
 
 DEFINE_TYPES(sd_types)
+
+#include "nikon-sdio-wifi-impl.h"
