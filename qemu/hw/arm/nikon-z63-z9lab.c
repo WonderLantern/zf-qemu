@@ -16174,7 +16174,11 @@ static bool video_backend_drain_control(NikonZ9State *s, hwaddr addr,
      * still receives the sensor. The local enable0 fences this receiver,
      * not the entire sensor. A reset/never-started port has no such token. */
     bool local_fence=s->video_backend_locally_disabled[i] && !active && !c[8/4];
-    bool source_held=!(s->engine150c_active&0x4000) || (s->engine_150c_init[0x18/4]&0x4000);
+    /* A stopped input clock also fences video_raw_receive(), even when
+     * the shared source's configuration remains enabled for another path.
+     * Completed packet and decoded-input owners still drain below. */
+    bool source_held=!s->event_timing_active || !(s->engine150c_active&0x4000) ||
+        (s->engine_150c_init[0x18/4]&0x4000);
     /* Native501 stops a real, active receiver after primary reset retires
      * its D980 descriptor. That descriptor admits new RAW frames; it does
      * not own backend STOP. Preserve the known active endpoint, hold,
@@ -16204,13 +16208,18 @@ static bool video_backend_drain_control(NikonZ9State *s, hwaddr addr,
 }
 static bool video_decoder_staged_quiescent(NikonZ9State *s)
 {
-    bool fenced=!(s->engine150c_active&0x4000) ||
+    bool clock_stopped=!s->event_timing_active;
+    bool fenced=clock_stopped || !(s->engine150c_active&0x4000) ||
         ((s->engine_150c_init[0x18/4]&0x4000) && (s->engine150c_stop_requested&0x4000));
     return s->video_decoder_staged_reset_model && s->video_backend_drain_model &&
         s->video_raw_frame_ready && s->engine1530_config[0x404/4]==1 &&
         !s->engine1530_active && fenced && !s->engine152c_stream_requested &&
         !s->engine152c_stream_pending && !video_raw_packet_blocks_producer(s) &&
-        !s->primary_d980_pending && !s->engine151_active[0] && !s->engine151_active[1] &&
+        /* Enabled ISP configuration is not an in-flight transaction once
+         * its input clock is stopped. Preserve all actual pending owners
+         * and retire this FIFO only after STOP, end W1C and native reset. */
+        !s->primary_d980_pending &&
+        (clock_stopped || (!s->engine151_active[0] && !s->engine151_active[1])) &&
         !(s->engine151_pending[0]&8) && !(s->engine151_pending[1]&8) &&
         !(s->engine1518[0].pending&0x08100000) && !(s->engine1518[2].pending&0x08100000) &&
         !s->capture_nv16_requested && !s->wave5_busy &&
@@ -23766,6 +23775,25 @@ Object *z63_z9lab_new(Object *owner, DeviceState *gic, uint64_t ram_size,
 fail:
     object_unref(OBJECT(s));
     return NULL;
+}
+
+int z63_z9lab_video_dma_snapshot(Object *obj, uint64_t source, uint64_t span,
+    uint64_t destination, uint64_t destination_span, uint8_t **snapshot)
+{
+    if (!obj) { return 0; }
+    NikonZ9State *s=NIKON_Z9_LAB(obj);
+    uint64_t backing=0,stored=0;
+    int result=video_main_dma_snapshot(s,source,span,snapshot,&backing,&stored);
+    if (result<=0) { return result; }
+    if (!dma_ram_range(s,destination,destination_span) ||
+        main_overlap(backing,stored,destination,destination_span) ||
+        video_main_locked(s,destination,destination_span)) {
+        g_clear_pointer(snapshot,g_free);return -1;
+    }
+    fprintf(stderr,"ZF_VIDEO_DMA_READ source=%"PRIx64" span=%"PRIu64
+        " backing=%"PRIx64" stored=%"PRIu64" crc=%08x destination=%"PRIx64"\n",
+        source,span,backing,stored,(uint32_t)crc32(0,*snapshot,span),destination);
+    return 1;
 }
 
 bool z63_z9lab_read(Object *obj, hwaddr addr, unsigned size, uint64_t *value)

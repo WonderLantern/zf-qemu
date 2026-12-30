@@ -1041,6 +1041,11 @@ static void z63_dma_start(NikonZ63State *s, unsigned channel, unsigned bank)
 {
     uint32_t *r = s->dma_regs[channel];
     bool fill = r[0x14 / 4] == 0x21;
+    /* Native tile reader (Zf40e41a94) submits mode0 from a configured
+     * YUV aperture. It is not plain physical RAM; resolve the actual
+     * produced plane through the existing capture model below. */
+    bool video_read = r[0x14 / 4] == 0 && zf_video_codec_enabled &&
+        object_dynamic_cast(OBJECT(s), MACHINE_TYPE_NAME("nikon-zf"));
     uint32_t row_bytes = r[0x24 / 4] ? r[0x24 / 4] : 0x8000;
     uint32_t rows = r[0x28 / 4] ? r[0x28 / 4] : 0x4000;
     uint32_t src_pitch = r[0x1c / 4];
@@ -1051,7 +1056,7 @@ static void z63_dma_start(NikonZ63State *s, unsigned channel, unsigned bank)
     uint64_t span;
     int row;
 
-    if ((!fill && r[0x14 / 4] != 0x20) ||
+    if ((!fill && !video_read && r[0x14 / 4] != 0x20) ||
         (fill && r[0x18 / 4] > 0xff) ||
         (!fill && r[0x18 / 4] != 0) ||
         !dst_pitch || dst_pitch < row_bytes ||
@@ -1063,6 +1068,12 @@ static void z63_dma_start(NikonZ63State *s, unsigned channel, unsigned bank)
 
     span = (uint64_t)(rows - 1) * dst_pitch + row_bytes;
     uint64_t src_span = (uint64_t)(rows - 1) * src_pitch + row_bytes;
+    g_autofree uint8_t *video_source = NULL;
+    if (video_read && z63_z9lab_video_dma_snapshot(z63_z9lab,src,src_span,
+            dst,span,&video_source)!=1) {
+        z63_dma_fail(bank,0x14,"unresolved video reader aperture",r[0x14 / 4]);
+        return;
+    }
     if (object_dynamic_cast(OBJECT(s), MACHINE_TYPE_NAME("nikon-zf")) &&
         ((!fill && src >= UINT64_C(0x800000000) && src < UINT64_C(0xa00000000) &&
           src + src_span > UINT64_C(0x900000000)) ||
@@ -1083,6 +1094,8 @@ static void z63_dma_start(NikonZ63State *s, unsigned channel, unsigned bank)
 
             if (fill) {
                 memset(buf, pattern, row_bytes);
+            } else if (video_source) {
+                memcpy(buf,video_source+(uint64_t)row*src_pitch,row_bytes);
             } else {
                 cpu_physical_memory_read(src_row, buf, row_bytes);
             }
@@ -1101,6 +1114,11 @@ static void z63_dma_start(NikonZ63State *s, unsigned channel, unsigned bank)
      * it was already here and no evidence says to remove it.
      */
     r[0x08 / 4] |= 0x11;
+    if (video_read) {
+        fprintf(stderr,"ZF_VIDEO_DMA_COMPLETE bank=%u channel=%u source=%"PRIx64
+            " destination=%"PRIx64" width=%u rows=%u source_pitch=%u destination_pitch=%u\n",
+            bank,channel,src,dst,row_bytes,rows,src_pitch,dst_pitch);
+    }
 }
 
 static uint64_t z63_dma_read(void *opaque, hwaddr offset, unsigned size)
@@ -1196,7 +1214,9 @@ static void z63_dma_write(void *opaque, hwaddr offset, uint64_t value,
         allowed = false; /* meaning unresolved: never guess */
         break;
     case 0x14:
-        allowed &= value == 0x20 || value == 0x21;
+        allowed &= value == 0x20 || value == 0x21 ||
+            (value == 0 && zf_video_codec_enabled &&
+             object_dynamic_cast(OBJECT(s), MACHINE_TYPE_NAME("nikon-zf")));
         break;
     case 0x18:
         allowed &= value <= 0xff;

@@ -102,6 +102,10 @@ bool z63_z9lab_write(Object *obj, hwaddr addr, uint64_t value,
 uint64_t z63_z9lab_misses(Object *obj);
 bool z63_z9lab_preview_layout(Object *obj, hwaddr y, hwaddr uv,
                              unsigned *width, unsigned *height, unsigned *stride);
+/* Resolve a native YUV reader aperture to actual, checksum-verified pixels.
+ * 1 supplies a snapshot, 0 is outside this optional model, -1 rejects it. */
+int z63_z9lab_video_dma_snapshot(Object *obj, uint64_t source, uint64_t span,
+    uint64_t destination, uint64_t destination_span, uint8_t **snapshot);
 uint32_t z63_z9lab_isp199_config_mask(unsigned off);
 #include "hw/arm/nikon-zf-sensorif-aux-config.h"
 bool z63_z9lab_zf_aux_read(Object *obj, hwaddr addr, unsigned size, uint64_t *value);
@@ -727,7 +731,7 @@ static bool zf_mio_only_init(Object *owner, DeviceState *gic, uint64_t ram_size,
     }
     g_autofree char *video_codec_props = g_strdup_printf("%s%s", video_sensor_props,
         video_codec ? ";capture-stream-rearm-model=on;capture-frame-pool-model=on;"
-                      "video-main-output-model=on;video-preview-ram-model=on;wave5-vpu-model=on;"
+                      "video-main-output-model=on;video-preview-ram-model=on;wave5-vpu-model=on;wave5-irq=120;"
                       "yuvcmp-config-model=on;yuvcmp-channels-model=on;"
                       "video-yuv-output-events-model=on;video-forced-stop-model=on;"
                       "video-backend-drain-model=on;backend-program-epoch-model=on;"
