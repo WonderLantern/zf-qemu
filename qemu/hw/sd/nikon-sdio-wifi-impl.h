@@ -94,6 +94,12 @@ typedef struct NikonSdioWifiState {
     uint32_t stat_wrap_reset_val;
     uint32_t stat_wrap_ioctl_idx;
     uint32_t stat_wrap_ioctl_val;
+    uint32_t stat_wrap_ioctl_mask;
+    uint32_t stat_wrap_reset_mask;
+    uint32_t stat_wrap_ioctl_last[NSW_WRAP_COUNT];
+    uint32_t stat_wrap_reset_last[NSW_WRAP_COUNT];
+    uint32_t stat_cc_last_off;
+    uint32_t stat_cc_last_val;
     uint32_t stat_window_last;
 } NikonSdioWifiState;
 
@@ -226,6 +232,14 @@ static void nsw_reset_state(NikonSdioWifiState *s)
     s->stat_wrap_reset_val = 0;
     s->stat_wrap_ioctl_idx = 0;
     s->stat_wrap_ioctl_val = 0;
+    s->stat_wrap_ioctl_mask = 0;
+    s->stat_wrap_reset_mask = 0;
+    for (i = 0; i < NSW_WRAP_COUNT; i++) {
+        s->stat_wrap_ioctl_last[i] = 0;
+        s->stat_wrap_reset_last[i] = 0;
+    }
+    s->stat_cc_last_off = 0;
+    s->stat_cc_last_val = 0;
     s->stat_window_last = 0;
 }
 
@@ -378,6 +392,8 @@ static void nsw_bp_write32(NikonSdioWifiState *s, uint32_t addr, uint32_t val)
             return;
         default:
             s->stat_cc_wr++;
+            s->stat_cc_last_off = off;
+            s->stat_cc_last_val = val;
             s->cc[off >> 2] = val;
             return;
         }
@@ -416,12 +432,16 @@ static void nsw_bp_write32(NikonSdioWifiState *s, uint32_t addr, uint32_t val)
             s->stat_wrap_wr++;
             s->stat_wrap_ioctl_idx = idx;
             s->stat_wrap_ioctl_val = val;
+            s->stat_wrap_ioctl_mask |= 1u << idx;
+            s->stat_wrap_ioctl_last[idx] = val;
             s->wrap_ioctl[idx] = val;
         } else if (off == 0x800) {
             s->stat_wrap_wr++;
             s->stat_wrap_reset_wr++;
             s->stat_wrap_reset_idx = idx;
             s->stat_wrap_reset_val = val;
+            s->stat_wrap_reset_mask |= 1u << idx;
+            s->stat_wrap_reset_last[idx] = val;
             s->wrap_reset[idx] = val;
         }
         return;
@@ -858,6 +878,11 @@ static char *nsw_stats_get(Object *obj, Error **errp)
         ",\"wrap_wr\":%" PRIu64 ",\"wrap_reset_wr\":%" PRIu64
         ",\"wrap_reset_idx\":%" PRIu32 ",\"wrap_reset_val\":%" PRIu32
         ",\"wrap_ioctl_idx\":%" PRIu32 ",\"wrap_ioctl_val\":%" PRIu32
+        ",\"wrap_ioctl_mask\":%" PRIu32
+        ",\"wrap_reset_mask\":%" PRIu32
+        ",\"wrap_ioctl_last\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "]"
+        ",\"wrap_reset_last\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "]"
+        ",\"cc_last_off\":%" PRIu32 ",\"cc_last_val\":%" PRIu32
         ",\"window_last\":%" PRIu32 "}",
         s->stat_cmd52_rd, s->stat_cmd52_wr,
         s->stat_cmd53_rd, s->stat_cmd53_wr,
@@ -873,6 +898,12 @@ static char *nsw_stats_get(Object *obj, Error **errp)
         s->stat_wrap_wr, s->stat_wrap_reset_wr,
         s->stat_wrap_reset_idx, s->stat_wrap_reset_val,
         s->stat_wrap_ioctl_idx, s->stat_wrap_ioctl_val,
+        s->stat_wrap_ioctl_mask, s->stat_wrap_reset_mask,
+        s->stat_wrap_ioctl_last[0], s->stat_wrap_ioctl_last[1],
+        s->stat_wrap_ioctl_last[2], s->stat_wrap_ioctl_last[3],
+        s->stat_wrap_reset_last[0], s->stat_wrap_reset_last[1],
+        s->stat_wrap_reset_last[2], s->stat_wrap_reset_last[3],
+        s->stat_cc_last_off, s->stat_cc_last_val,
         s->stat_window_last);
 }
 

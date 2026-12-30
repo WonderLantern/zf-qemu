@@ -18,7 +18,7 @@
  * default capabilities), with a BCM43455 SDIO WiFi card (nikon-sdio-wifi)
  * on its bus. That card model is partial: it answers enumeration,
  * CCCR/FBR/CIS, the Function 1 register window and the Broadcom backplane,
- * and provides the 384 KiB ARM CR4 TCM RAM that brcmfmac downloads the
+ * and provides the 768 KiB ARM CR4 TCM RAM that brcmfmac downloads the
  * firmware image into. In the Linux guest brcmfmac binds, reads the
  * ChipCommon ID (BCM4345/6), downloads the real cyfmac43455-sdio.bin/.txt
  * image into RAM, writes the boot vector and resets/activates CR4; it then
