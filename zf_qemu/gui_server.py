@@ -1217,9 +1217,17 @@ class DemoSession:
                       'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie',
                       'display-mode', 'fn', 'half-shutter', 'shutter'})
     CAPTURE_PATH = 'DCIM/DSC_0001.JPG'
+    MODE_LEVERS = {'photo': 'idle', 'video': 'pos1', 'monochrome': 'pos2'}
+    EXPOSURE_MODES = {'M': '0', 'A': '950', 'S': '1837', 'P': '2739', 'AUTO': '3600'}
 
     def __init__(self):
         self.paused = False
+        self.mode = 'photo'
+        self.exposure_mode = '0'
+        self.eye_near = False
+        self.fn_held = False
+        self.fn_locked = False
+        self.lens_settings = dict(lens.DEFAULT)
         self.frame_png = make_test_chart_png(1024, 682)
         self.frame_version = 1
         self.capture_jpeg = make_test_chart_jpeg(1024, 682)
@@ -1229,11 +1237,13 @@ class DemoSession:
         status = {'running': not self.paused, 'status': 'paused' if self.paused else 'running'}
         return {'run': None, 'status': status, 'demo': True, 'paused': self.paused,
                 'session': SESSION_ID, 'frame_version': self.frame_version,
-                'mode': 'photo', 'stale': False, 'updated': time.time(),
-                'state': {'mcu-mode-lever': 'idle', 'mcu-mode-adc': '0'},
+                'mode': self.mode, 'stale': False, 'updated': time.time(),
+                'state': {'mcu-mode-lever': self.MODE_LEVERS[self.mode],
+                          'mcu-mode-adc': self.exposure_mode,
+                          'eye-near': self.eye_near, 'mcu-fn': self.fn_held},
                 'lcd': b64(self.frame_png), 'evf': b64(self.frame_png),
                 'native_lcd': None, 'native_evf': None, 'toplcd': None,
-                'test_input': False, 'lens_settings': dict(lens.DEFAULT)}
+                'test_input': False, 'lens_settings': dict(self.lens_settings)}
 
     def logs(self):
         return ('web --dry-run：离线演示会话，未连接 QEMU，也没有读取任何固件或真实卡片文件；'
@@ -1322,10 +1332,56 @@ class DemoSession:
     def control(self, body):
         kind = body.get('kind')
         if kind == 'lens':
-            settings = lens.validate(body)
-            return {'accepted': True, 'kind': 'lens', 'settings': settings}
-        if kind in {'fn', 'eye', 'mode', 'lever', 'dial', 'retro', 'touch'}:
-            return {'accepted': True, 'kind': kind, 'demo': True}
+            self.lens_settings = lens.validate(body)
+            return {'accepted': True, 'kind': 'lens', 'settings': dict(self.lens_settings)}
+        if kind == 'fn':
+            phase = body.get('phase')
+            if phase == 'down':
+                self.fn_held = True
+            elif phase == 'up':
+                self.fn_held = False
+                self.fn_locked = False
+            elif phase == 'lock':
+                self.fn_held = True
+                self.fn_locked = True
+            elif phase == 'unlock':
+                self.fn_held = False
+                self.fn_locked = False
+            else:
+                raise ValueError('unsupported Fn phase')
+            return {'accepted': True, 'key': 'fn', 'phase': phase,
+                    'held': self.fn_held, 'locked': self.fn_locked}
+        if kind == 'eye':
+            self.eye_near = bool(body.get('value'))
+            return {'accepted': True, 'kind': 'eye', 'near': self.eye_near, 'demo': True}
+        if kind == 'mode':
+            value = self.EXPOSURE_MODES.get(str(body.get('value')).upper())
+            if value is None:
+                raise ValueError('unsupported exposure mode')
+            self.exposure_mode = value
+            return {'accepted': True, 'kind': 'mode', 'value': value, 'demo': True}
+        if kind == 'lever':
+            wanted = body.get('value')
+            if wanted not in self.MODE_LEVERS:
+                raise ValueError('unsupported mode lever')
+            self.mode = wanted
+            return {'accepted': True, 'kind': 'lever', 'value': wanted, 'mode': wanted, 'demo': True}
+        if kind == 'dial':
+            axis = body.get('axis')
+            delta = int(body.get('delta', 0))
+            if axis not in {'main', 'sub'} or not 1 <= abs(delta) <= 127:
+                raise ValueError('invalid dial detent')
+            return {'accepted': True, 'kind': 'dial', 'axis': axis, 'delta': delta, 'demo': True}
+        if kind == 'retro':
+            row = int(body.get('row'))
+            if row not in {0, 2, 5}:
+                raise ValueError('invalid rotary row')
+            return {'accepted': True, 'kind': 'retro', 'row': row, 'demo': True}
+        if kind == 'touch':
+            value = body.get('value', '')
+            if not isinstance(value, str):
+                raise ValueError('touch value must be a string')
+            return {'accepted': True, 'kind': 'touch', 'value': value, 'demo': True}
         raise ValueError('unsupported control')
 
 

@@ -585,6 +585,30 @@ class DemoSessionTests(unittest.TestCase):
                 demo.press('nope')
             settings = demo.control({'kind': 'lens', 'focal_length_mm': 50, 'aperture_x100': 100})
             self.assertEqual(settings['settings']['focal_length_mm'], 50)
+            settings = demo.control({'kind': 'lens', 'focal_length_mm': 85, 'aperture_x100': 280})
+            self.assertEqual(settings['settings']['focal_length_mm'], 85)
+            self.assertEqual(demo.snapshot()['lens_settings']['aperture_x100'], 280)
+            demo.control({'kind': 'mode', 'value': 'P'})
+            demo.control({'kind': 'eye', 'value': True})
+            lever = demo.control({'kind': 'lever', 'value': 'video'})
+            state = demo.snapshot()
+            self.assertEqual(state['mode'], 'video')
+            self.assertEqual(state['state']['mcu-mode-adc'], '2739')
+            self.assertTrue(state['state']['eye-near'])
+            self.assertEqual(state['state']['mcu-mode-lever'], 'pos1')
+            self.assertEqual(lever['value'], 'video')
+            locked = demo.control({'kind': 'fn', 'phase': 'lock'})
+            self.assertTrue(locked['held'] and locked['locked'])
+            released = demo.control({'kind': 'fn', 'phase': 'unlock'})
+            self.assertFalse(released['held'] or released['locked'])
+            with self.assertRaises(ValueError):
+                demo.control({'kind': 'mode', 'value': 'X'})
+            with self.assertRaises(ValueError):
+                demo.control({'kind': 'lever', 'value': 'other'})
+            with self.assertRaises(ValueError):
+                demo.control({'kind': 'fn', 'phase': 'bogus'})
+            with self.assertRaises(ValueError):
+                demo.control({'kind': 'dial', 'axis': 'main', 'delta': 0})
             self.assertTrue(demo.pause()['paused'])
             self.assertTrue(demo.snapshot()['status']['status'] == 'paused')
         finally:
