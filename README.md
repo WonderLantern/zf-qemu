@@ -84,7 +84,7 @@ QEMU is started in its own process group; stop and restart signal only the group
 
 The shared profile deliberately uses functional sensor/ISP models and synthetic battery/lens behavior. It does not establish physical-camera fidelity, optical quality, full Linux startup or working video recording. Read [verification limits](docs/verification-status.md) before interpreting results.
 
-On the WiFi side, the WLSD SDIO card model lets the guest `brcmfmac` driver attach as `wlan0` after `sdhci-nikon.ko` is loaded, using a synthetic MAC (`02:00:00:00:00:01`), synthetic firmware/CLM control-plane replies and a synthetic 2.4/5 GHz channel set. `ip link set wlan0 up`, `iw dev` and `iw list` work; this is model-side dongle emulation, not executed firmware, so scanning, association and the 802.11 data path are not modelled. See [verification limits](docs/verification-status.md).
+On the WiFi side, the WLSD SDIO card model lets the guest `brcmfmac` driver attach as `wlan0` after `sdhci-nikon.ko` is loaded, using a synthetic MAC (`02:00:00:00:00:01`), synthetic firmware/CLM control-plane replies and a synthetic 2.4/5 GHz channel set. `ip link set wlan0 up`, `iw dev` and `iw list` work (the latter lists 43 channel entries across both bands, 38 of them enabled); this is model-side dongle emulation, not executed firmware, so scanning, association and the 802.11 data path are not modelled. See [verification limits](docs/verification-status.md).
 
 ## Develop and test
 

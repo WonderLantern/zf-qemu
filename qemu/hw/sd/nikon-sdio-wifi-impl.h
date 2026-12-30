@@ -25,6 +25,7 @@
 #define HW_SD_NIKON_SDIO_WIFI_IMPL_H
 
 #include "hw/sd/nikon-sdio-wifi.h"
+#include "hw/sd/nikon-sdio-wifi-ctl.h"
 
 #define NSW_FN0_SIZE            0x4000u
 #define NSW_MISC_BASE           0x10000u
@@ -44,7 +45,6 @@
 /* Function 2 SDPCM control-plane responder (model-side dongle emulation). */
 #define NSW_F2_FIFO_SIZE        0x4000u
 #define NSW_F2_TX_SIZE          0x1000u
-#define NSW_F2_ALIGN            8u      /* brcmfmac sd_head_align on arm64 */
 #define NSW_SDIO_INTSTATUS_OFF  0x20u   /* struct sdpcmd_regs.intstatus */
 #define NSW_SDIO_FRAME_IND      (1u << 6) /* I_HMB_SW2 / I_HMB_FRAME_IND */
 #define NSW_CCCR_IENX           0x04u
@@ -704,31 +704,6 @@ static void nsw_fn1_write8(NikonSdioWifiState *s, uint32_t addr, uint8_t val)
  * Data-channel frames are parsed and dropped.
  */
 
-static uint16_t nsw_le16_get(const uint8_t *p)
-{
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static uint32_t nsw_le32_get(const uint8_t *p)
-{
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static void nsw_le16_put(uint8_t *p, uint16_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-}
-
-static void nsw_le32_put(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
-}
-
 static uint8_t nsw_f2_read_byte(NikonSdioWifiState *s)
 {
     uint8_t v;
@@ -763,30 +738,6 @@ static bool nsw_f2_rx_push(NikonSdioWifiState *s, const uint8_t *buf,
     memcpy(s->f2_rx_buf + s->f2_rx_head + s->f2_rx_len, buf, len);
     s->f2_rx_len += len;
     return true;
-}
-
-/* Bytes the host consumes from the F2 FIFO for one receive frame:
- * brcmf_sdio_readframes() always reads BRCMF_FIRSTREAD (64) bytes, then
- * brcmf_sdio_read_control() reads the rest rounded to the F2 block size
- * (512) or to head_align (8).  The queued frame is padded to that span so
- * the next frame starts exactly where the host expects it. */
-static uint32_t nsw_f2_read_span(uint32_t len)
-{
-    uint32_t rdlen;
-
-    if (len <= 64) {
-        return 64;
-    }
-    rdlen = len - 64;
-    if (rdlen > 512) {
-        uint32_t pad = 512 - (rdlen % 512);
-        if (pad < 512) {
-            rdlen += pad;
-        }
-    } else if (rdlen % NSW_F2_ALIGN) {
-        rdlen += NSW_F2_ALIGN - (rdlen % NSW_F2_ALIGN);
-    }
-    return 64 + rdlen;
 }
 
 static void nsw_f2_send_control(NikonSdioWifiState *s, uint8_t seq,
@@ -832,75 +783,6 @@ static void nsw_f2_send_control(NikonSdioWifiState *s, uint8_t seq,
     s->stat_f2_rx_frames++;
     s->sdio_regs[NSW_SDIO_INTSTATUS_OFF >> 2] |= NSW_SDIO_FRAME_IND;
     nsw_update_card_irq(s);
-}
-
-static void nsw_chanspec_add(uint8_t *out, uint32_t max_entries,
-                             uint32_t *count, uint16_t chspec, uint16_t query)
-{
-    if (query != 0 &&
-        ((chspec & 0xC000u) != (query & 0xC000u) ||
-         (chspec & 0x3800u) != (query & 0x3800u))) {
-        return;
-    }
-    if (*count >= max_entries) {
-        return;
-    }
-    nsw_le32_put(out + 4 + (*count) * 4, chspec);
-    (*count)++;
-}
-
-/* Synthetic chanspec list for the 11ac (d11 io type 2) decoder:
- * 2G channels 1-13 and 5G non-relay channels as 20 MHz entries, both 40 MHz
- * primary positions for each 40 MHz block, and one 80 MHz entry per block.
- * A non-zero query (low 16 bits of the request data) filters by band and
- * bandwidth; brcmf_enable_bw40_2g() queries 0x1800. */
-static uint32_t nsw_chanspecs_build(uint8_t *out, uint32_t maxlen,
-                                    uint16_t query)
-{
-    static const uint8_t ch2g[] = {
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
-    };
-    static const uint8_t ch5g[] = {
-        36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116,
-        120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 161, 165
-    };
-    static const uint8_t c2g40[] = { 3, 4, 5, 6, 7, 8, 9, 10, 11 };
-    static const uint8_t c5g40[] = {
-        38, 46, 54, 62, 102, 110, 118, 126, 134, 142, 151, 159
-    };
-    static const uint8_t c5g80[] = { 42, 58, 106, 122, 138, 155 };
-    uint32_t max_entries = maxlen > 4 ? (maxlen - 4) / 4 : 0;
-    uint32_t n = 0, i;
-
-    if (max_entries > 255) {
-        max_entries = 255;
-    }
-    for (i = 0; i < sizeof(ch2g); i++) {
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0x1000u | ch2g[i]), query);
-    }
-    for (i = 0; i < sizeof(ch5g); i++) {
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0xD000u | ch5g[i]), query);
-    }
-    for (i = 0; i < sizeof(c2g40); i++) {
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0x1800u | c2g40[i]), query);
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0x1900u | c2g40[i]), query);
-    }
-    for (i = 0; i < sizeof(c5g40); i++) {
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0xD800u | c5g40[i]), query);
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0xD900u | c5g40[i]), query);
-    }
-    for (i = 0; i < sizeof(c5g80); i++) {
-        nsw_chanspec_add(out, max_entries, &n,
-                         (uint16_t)(0xE000u | c5g80[i]), query);
-    }
-    nsw_le32_put(out, n);
-    return 4 + n * 4;
 }
 
 static void nsw_ctl_tail_add(NikonSdioWifiState *s, uint32_t cmd,
@@ -1118,29 +1000,19 @@ static void nsw_f2_control(NikonSdioWifiState *s, uint8_t seq,
                     /* struct brcmf_dload_data_le: flag, type, len, crc,
                      * then chunk bytes; flag 0x1000 = handler v1,
                      * bit1 = DL_BEGIN, bit2 = DL_END, type 2 = CLM. */
-                    if (vlen >= 12) {
-                        uint16_t dflag = nsw_le16_get(val);
-                        uint16_t dtype = nsw_le16_get(val + 2);
-                        uint32_t dlen = nsw_le32_get(val + 4);
-                        if ((dflag & 0xF000u) == 0x1000u && dtype == 2u &&
-                            dlen <= vlen - 12) {
-                            if (dflag & 0x0002u) {
-                                s->stat_clm_chunks = 0;
-                                s->stat_clm_bytes = 0;
-                                s->stat_clm_done = 0;
-                                s->stat_clm_status = -23;
-                            }
-                            s->stat_clm_chunks++;
-                            s->stat_clm_bytes += dlen;
-                            if (dflag & 0x0004u) {
-                                s->stat_clm_done = 1;
-                                s->stat_clm_status = 0;
-                            }
-                        } else {
+                    NswClmChunk clm;
+                    if (nsw_clm_dload_parse(val, vlen, &clm)) {
+                        if (clm.begin) {
+                            s->stat_clm_chunks = 0;
+                            s->stat_clm_bytes = 0;
                             s->stat_clm_done = 0;
                             s->stat_clm_status = -23;
-                            error = true;
-                            fw_status = -23;
+                        }
+                        s->stat_clm_chunks++;
+                        s->stat_clm_bytes += clm.bytes;
+                        if (clm.end) {
+                            s->stat_clm_done = 1;
+                            s->stat_clm_status = 0;
                         }
                     } else {
                         s->stat_clm_done = 0;

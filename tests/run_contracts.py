@@ -14,6 +14,7 @@ SOURCES = (
     "pcie-contract.c",
     "ramdump-contract.c",
     "rng-contract.c",
+    "sdio-ctl-contract.c",
 )
 
 
