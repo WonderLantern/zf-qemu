@@ -2,6 +2,8 @@
 import base64
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
@@ -448,11 +450,35 @@ class DemoSessionTests(unittest.TestCase):
             self.assertEqual(base64.b64decode(snapshot['lcd'])[:8], b'\x89PNG\r\n\x1a\n')
             self.assertEqual(demo.frame('lcd')[:8], b'\x89PNG\r\n\x1a\n')
             self.assertIn('dry-run', demo.logs())
+            listing = demo.card_list('sd')
+            self.assertTrue(listing['synthetic'])
+            self.assertEqual(len(listing['files']), 1)
+            capture = listing['files'][0]
+            self.assertEqual(capture['path'], 'DCIM/DSC_0001.JPG')
+            name, data = demo.card_download('sd', capture['path'])
+            self.assertEqual(name, 'DSC_0001.JPG')
+            self.assertEqual(len(data), capture['size'])
+            self.assertEqual(data[:3], b'\xff\xd8\xff')
+            self.assertEqual(data[-2:], b'\xff\xd9')
+            with self.assertRaises(ValueError):
+                demo.card_download('sd', 'DCIM/NOPE.JPG')
+            with self.assertRaises(ValueError):
+                demo.card_download('sd', 'DCIM/../secret')
             archive, scratch, manifest = demo.card_archive('sd')
             try:
                 self.assertTrue(manifest['dry_run'])
+                self.assertTrue(manifest['synthetic'])
+                self.assertEqual(manifest['jpg_count'], 1)
+                self.assertEqual(manifest['total_bytes'], len(data))
+                self.assertEqual(manifest['files'][0]['sha256'], hashlib.sha256(data).hexdigest())
                 with zipfile.ZipFile(archive) as bundle:
-                    self.assertEqual(bundle.namelist(), ['manifest.json'])
+                    self.assertEqual(bundle.namelist(),
+                                     ['DCIM/DSC_0001.JPG', 'audit.json', 'manifest.json'])
+                    self.assertEqual(bundle.read('DCIM/DSC_0001.JPG'), data)
+                    self.assertTrue(json.loads(bundle.read('manifest.json'))['dry_run'])
+                    audit = json.loads(bundle.read('audit.json'))
+                    self.assertEqual(audit['counts']['jpg_count'], 1)
+                    self.assertTrue(audit['synthetic'])
             finally:
                 shutil.rmtree(scratch, ignore_errors=True)
             self.assertEqual(demo.press('menu')['accepted'], 1)
@@ -463,6 +489,36 @@ class DemoSessionTests(unittest.TestCase):
             self.assertTrue(demo.pause()['paused'])
             self.assertTrue(demo.snapshot()['status']['status'] == 'paused')
         finally:
+            gui_server.S, gui_server.SESSION_TOKEN, gui_server.CONFIG = saved
+
+    def test_dry_run_demo_serves_synthetic_capture_over_http(self):
+        saved = (gui_server.S, gui_server.SESSION_TOKEN, gui_server.CONFIG)
+        server = None
+        try:
+            gui_server.configure_demo()
+            server = ThreadingHTTPServer(('127.0.0.1', 0), gui_server.Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = 'http://127.0.0.1:%d' % server.server_address[1]
+            with urlopen(base + '/api/sd/list?target=sd') as response:
+                payload = json.loads(response.read())
+            self.assertTrue(payload['synthetic'])
+            self.assertEqual(payload['files'][0]['path'], 'DCIM/DSC_0001.JPG')
+            with urlopen(base + '/api/sd/file/DCIM/DSC_0001.JPG?target=sd&inline=1') as response:
+                self.assertEqual(response.headers['Content-Type'], 'image/jpeg')
+                self.assertNotIn('Content-Disposition', response.headers)
+                data = response.read()
+            self.assertEqual(len(data), payload['files'][0]['size'])
+            with urlopen(base + '/api/sd/export?target=sd') as response:
+                self.assertEqual(response.headers['Content-Type'], 'application/zip')
+                archive = io.BytesIO(response.read())
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertEqual(bundle.namelist(),
+                                 ['DCIM/DSC_0001.JPG', 'audit.json', 'manifest.json'])
+        finally:
+            if server is not None:
+                server.shutdown()
+                server.server_close()
             gui_server.S, gui_server.SESSION_TOKEN, gui_server.CONFIG = saved
 
 

@@ -1,6 +1,6 @@
 """Loopback browser GUI for an interactive, indefinite Zf QEMU session."""
 from __future__ import annotations
-import argparse, base64, json, os, secrets, shutil, socket, struct, subprocess, tempfile, threading, time, zipfile, zlib
+import argparse, base64, hashlib, json, os, secrets, shutil, socket, struct, subprocess, tempfile, threading, time, zipfile, zlib
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -94,6 +94,37 @@ def make_test_chart_png(width=1024, height=682):
         return stream.getvalue()
     except Exception:
         return b''
+
+_FALLBACK_JPEG_B64 = (
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx'
+    '8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7'
+    'KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Oz'
+    'v/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL'
+    '/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0f'
+    'AkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1'
+    'dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1N'
+    'XW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQF'
+    'BgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRob'
+    'HBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm'
+    'Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExc'
+    'bHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDvPF3b/P8A'
+    'drwfxd2/z/dr3jxd2/z/AHa8H8Xdv8/3aMm+3/2//wC7IZZ/zMv+4P6H/9k='
+)
+
+def make_test_chart_jpeg(width=1024, height=682):
+    """Create the synthetic DCIM JPEG served by the offline demo session."""
+    try:
+        from io import BytesIO
+        from PIL import Image
+        image = Image.open(BytesIO(make_test_chart_png(width, height))).convert('RGB')
+        stream = BytesIO()
+        image.save(stream, format='JPEG', quality=88)
+        data = stream.getvalue()
+        if data:
+            return data
+    except Exception:
+        pass
+    return base64.b64decode(_FALLBACK_JPEG_B64)
 
 class Session:
     def __init__(self):
@@ -1129,15 +1160,22 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class DemoSession:
-    """Offline stand-in for 'web --dry-run': no firmware, QEMU or card files."""
+    """Offline stand-in for 'web --dry-run': no firmware, QEMU or real card files.
+
+    The card endpoints expose one clearly synthetic JPEG capture so the DCIM
+    listing, inline preview and ZIP export can be tried without a card image.
+    """
     KEYS = frozenset({'menu', 'up', 'down', 'left', 'right', 'ok', 'play', 'delete',
                       'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie',
                       'display-mode', 'fn', 'half-shutter', 'shutter'})
+    CAPTURE_PATH = 'DCIM/DSC_0001.JPG'
 
     def __init__(self):
         self.paused = False
         self.frame_png = make_test_chart_png(1024, 682)
         self.frame_version = 1
+        self.capture_jpeg = make_test_chart_jpeg(1024, 682)
+        self.capture_sha256 = hashlib.sha256(self.capture_jpeg).hexdigest()
 
     def snapshot(self):
         status = {'running': not self.paused, 'status': 'paused' if self.paused else 'running'}
@@ -1150,7 +1188,8 @@ class DemoSession:
                 'test_input': False, 'lens_settings': dict(lens.DEFAULT)}
 
     def logs(self):
-        return 'web --dry-run：离线演示会话，未连接 QEMU，也没有读取任何固件或卡片文件。'
+        return ('web --dry-run：离线演示会话，未连接 QEMU，也没有读取任何固件或真实卡片文件；'
+                'DCIM 列表与导出中只有一张合成 JPEG。')
 
     def frame(self, view='lcd'):
         if view not in {'lcd', 'evf'}:
@@ -1160,10 +1199,16 @@ class DemoSession:
     def card_list(self, target='sd'):
         if target not in {'sd', 'microsd'}:
             raise ValueError('target must be sd or microsd')
-        return {'target': target, 'image': '(dry-run)', 'files': []}
+        return {'target': target, 'image': '(dry-run)', 'synthetic': True,
+                'files': [{'path': self.CAPTURE_PATH, 'size': len(self.capture_jpeg)}]}
 
     def card_download(self, target, relative):
-        raise ValueError('dry-run 没有真实卡片文件')
+        if target not in {'sd', 'microsd'}:
+            raise ValueError('target must be sd or microsd')
+        checked = sd_export.check_relative(relative)
+        if checked.casefold() != self.CAPTURE_PATH.casefold():
+            raise ValueError('dry-run 没有真实卡片文件')
+        return self.CAPTURE_PATH.rsplit('/', 1)[-1], self.capture_jpeg
 
     def card_archive(self, target='sd'):
         if target not in {'sd', 'microsd'}:
@@ -1171,11 +1216,23 @@ class DemoSession:
         scratch = tempfile.mkdtemp(prefix='zf-card-dryrun-')
         root = Path(scratch) / 'card'
         root.mkdir()
-        manifest = {'files': [], 'jpg_count': 0, 'nef_count': 0, 'mov_count': 0,
-                    'total_bytes': 0, 'dry_run': True}
+        row = {'path': self.CAPTURE_PATH, 'size': len(self.capture_jpeg),
+               'sha256': self.capture_sha256, 'kind': 'jpg', 'paired': False}
+        counts = {'jpg_count': 1, 'nef_count': 0, 'mov_count': 0, 'mp4_count': 0,
+                  'hif_count': 0, 'other_count': 0, 'paired_count': 0}
+        manifest = {'files': [row], **counts, 'total_bytes': len(self.capture_jpeg),
+                    'dry_run': True, 'synthetic': True}
+        audit = {'files': [row], 'counts': dict(counts), 'total_bytes': len(self.capture_jpeg),
+                 'synthetic': True}
         (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        (root / 'audit.json').write_text(json.dumps(audit, indent=2) + '\n', encoding='utf-8')
+        capture = root.joinpath(*self.CAPTURE_PATH.split('/'))
+        capture.parent.mkdir(parents=True, exist_ok=True)
+        capture.write_bytes(self.capture_jpeg)
         archive = Path(scratch) / 'zf-card.zip'
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+            bundle.write(capture, self.CAPTURE_PATH)
+            bundle.write(root / 'audit.json', 'audit.json')
             bundle.write(root / 'manifest.json', 'manifest.json')
         return archive, scratch, manifest
 
