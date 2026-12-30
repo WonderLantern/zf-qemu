@@ -3,6 +3,8 @@
  * A0/B0..2/F0..2 and bank0 descriptors. 40c2590c registers INTID6a.
  * Resampling, NV12/NV16 selection, ring pacing and frame bit0 are explicit
  * model assumptions; this does not emulate physical EXPEED processing. */
+#include "nikon-z9-supplier-gate.h"
+
 static void raw_pipeline_irq_update(NikonZ9State *s)
 {
     uint32_t pending = 0;
@@ -144,14 +146,13 @@ static void raw_admission_observe(NikonZ9State *s, bool primary, bool secondary,
     RAW_GATE(3,internal && !s->video_raw_ring_latched &&
         (s->engine1543_buffer_valid[0]&UINT64_C(0xfff0fff0fff0fff0))!=UINT64_C(0xfff0fff0fff0fff0));
     RAW_GATE(4,internal && !s->video_raw_ring_latched && video_main_armed(s) && s->video_main_valid[initial]!=0xffff);
-    /* The original video supplier word is a packed parameter field.  Zf
-     * C3.01 writes 0x202 during setup and later settles on 0x2; bit9 is not
-     * an independently proven enable. Keep the admission rule aligned with
-     * engine1543_video_ready(), while rejecting other unbound values. */
+    /* Zf C3.01 writes 0x202 during setup, 0xA02 at the recording start
+     * (a packed parameter field: bit9 set, bit11 also set) and 0x202 again
+     * afterwards; the settled value is 0x2. The 0x3802/0x3801 words seen
+     * around preview/stop transitions have bit9 clear and occur while this
+     * gate is not gating frames. See nikon-z9-supplier-gate.h. */
     RAW_GATE(5,video && s->video_receiver_before_supplier_model &&
-        s->engine1542_config[1][1] != 0x2 &&
-        s->engine1542_config[1][1] != 0x200 &&
-        s->engine1542_config[1][1] != 0x202);
+        !nikon_z9_supplier_gate_accepts(s->engine1542_config[1][1]));
     RAW_GATE(6,s->primary_stopped_source_reset_model && s->primary_reset_stage);
     RAW_GATE(7,s->primary_stopped_source_reset_model && !(s->engine150c_active&2));
     RAW_GATE(8,s->primary_stopped_source_reset_model && (s->engine_150c_init[0x18/4]&2));
@@ -276,9 +277,7 @@ static void raw_pipeline_tick(void *opaque)
      * is enabled. It grants no output transfer: keep an actual decoded or
      * owned sensor input until the original supplier enable is submitted. */
     if (video && s->video_receiver_before_supplier_model &&
-        s->engine1542_config[1][4/4] != 0x2 &&
-        s->engine1542_config[1][4/4] != 0x200 &&
-        s->engine1542_config[1][4/4] != 0x202) { return; }
+        !nikon_z9_supplier_gate_accepts(s->engine1542_config[1][4/4])) { return; }
 
     /* Stopped-source reset profile: input clock and primary source unit
      * own new pixel work. Holding/resetting primary cancels future work,

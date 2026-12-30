@@ -228,6 +228,9 @@
     "hw/arm/nikon-z9-source-ram.h": {
       "upstream_sha256": null
     },
+    "hw/arm/nikon-z9-supplier-gate.h": {
+      "upstream_sha256": null
+    },
     "hw/arm/nikon-z9-thumbnail-nv16.h": {
       "upstream_sha256": null
     },

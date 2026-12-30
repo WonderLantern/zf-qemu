@@ -15,6 +15,7 @@ SOURCES = (
     "ramdump-contract.c",
     "rng-contract.c",
     "sdio-ctl-contract.c",
+    "supplier-gate-contract.c",
 )
 
 
