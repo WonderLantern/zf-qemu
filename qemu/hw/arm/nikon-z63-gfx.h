@@ -84,6 +84,9 @@
  *        register comes alone in the high half (sub_40269370)
  *   0xc  read-back (sub_402694A8)
  *   0xd  fence: bit 28 (sub_402692B8 -- `0xD000` after the write)
+ *   0x2  0x2000: layer commit, header + 10 payloads (Zf EG FUN_4026fa50
+ *        pushes 11 words); modelled as a bilinear RGBA layer resample into
+ *        packed YYUV + alpha (see z63_gfx_op2_run)
  *
  * The ring
  * --------
@@ -199,6 +202,12 @@ typedef struct Z63Gfx {
      * to something else; the picture is then knowingly incomplete. */
     bool skip_unmodelled;
     GHashTable *skipped;               /* reason -> count */
+    /* FIFO B op 2 (0x2000): the layer commit. The header says ten payload
+     * words follow; they are collected here and replayed at the tenth. */
+    uint32_t op2[10];
+    unsigned op2_got;
+    bool op2_pending;
+    uint64_t op2_jobs;
 } Z63Gfx;
 
 static void z63_gfx_first(Z63Gfx *g, unsigned bit, const char *fmt, ...)
@@ -744,7 +753,12 @@ static const char *z63_gfx_render_image(Z63Gfx *g)
     bool a8 = c48[0x4b4] == 0x21;
     bool planar = (c48[0x21] & 0xffff) == 0x71;
     bool yuva = planar || (c48[0x21] & 0xffff) == 0x72;
-    bool stencil = a8 && c48[0x610] == 0x39 && c48[0x611] == 2 &&
+    /* z63 0061 / Z50II photo-menu icons use an RGBA8888 alpha mask with the
+     * same constant premultiplied paint as the A8 stencil. The observed draw
+     * uses SRC_OVER onto RGBA8888; keep other RGBA stencil modes strict. */
+    bool rgba_stencil = c48[0x4b4] == 3 && (c48[0x21] & 0xffff) == 3 && over;
+    bool stencil = (a8 || rgba_stencil) &&
+                   c48[0x610] == 0x39 && c48[0x611] == 2 &&
                    c48[0x630] == 0 && c48[0x650] == 0;
     bool normal = c48[0x610] == 0 && c48[0x611] == 0 &&
                   c48[0x630] == (a8 ? 3 : 0) && c48[0x650] == (a8 ? 2 : 0);
@@ -2232,8 +2246,171 @@ static bool z63_gfx_push_a(Z63Gfx *g, uint32_t word, hwaddr off)
     }
 }
 
+/*
+ * FIFO B op 2 (header 0x2000): the layer commit -- a bilinear resample of a
+ * 720x480 RGBA layer into the 1024x682 packed-YUVA scanout surface.
+ *
+ * Ported from Z50II-QEMU qemu/gfx-0061.patch (z63-qemu patch 0061,
+ * 39c07f604a; GPL-2.0-or-later), adapted to Zf. Zf C3.01 EG FUN_4026fa50 is
+ * the table-driven FIFO B emitter: op 2 pushes 11 words (header + 10
+ * payloads) plus the trailer, matching this packet.
+ *
+ * Packet: eleven words, the header plus ten payloads (field table from the
+ * z63 0x2000 runtime capture):
+ *
+ *   p1 = (h-1)<<16 | (w-1)     target extent, 1024x682
+ *   p3 = (h-1)<<16 | (w-1)     source extent, 720x480 (see DECLARED below)
+ *   p4 = vertical step Q11     |p4|/2048 = src_h/target_h
+ *   p6 = vertical start Q11
+ *   p9 = horizontal step Q11   p9/2048 = src_w/target_w
+ *
+ * DECLARED -- what this model chooses rather than measures:
+ *
+ *  - Surfaces come from the registers the image program already uses:
+ *    target address 0x48 0x20, target pitch/format 0x48 0x21, target alpha
+ *    plane 0x48 0x2a; source address 0x48 0x4b2, source format 0x48 0x4b4
+ *    (3 = RGBA8888, the same code the image path reads).
+ *  - 0x48 0x4b3 for THIS op is stride<<16 | height = 720<<16 | 480, the
+ *    opposite packing from the image path (which reads its low half as the
+ *    stride). Measured on the z63 capture: the source layer dumped as 720x480
+ *    with a 720-pixel stride is the upright dialog; a 480-pixel stride shears
+ *    it. The extent in p3 agrees: 720 wide, 480 tall.
+ *  - Sampling is a plain bilinear upscale of that layer. The packet's steps
+ *    carry the same scale but a negative p4, i.e. the hardware may walk the
+ *    source rows upwards; nothing readable here settles it, so this model
+ *    uses the un-flipped mapping that produced the upright dialog and says
+ *    so. A layer that comes out upside down means this line is wrong.
+ *  - Only target format 0x72, source format 3, and the step signs above are
+ *    modelled. Anything else is refused with the value named, never guessed.
+ */
+static const char *z63_gfx_op2_run(Z63Gfx *g)
+{
+    const uint32_t *p = g->op2;
+    uint32_t *c48 = g->bank[6];
+    uint32_t tw = (p[1] & 0xffff) + 1, th = (p[1] >> 16) + 1;
+    uint32_t sw = (p[3] & 0xffff) + 1, sh = (p[3] >> 16) + 1;
+    int32_t vstep = (int32_t)p[4], hstep = (int32_t)p[9];
+    uint32_t tpitch = c48[0x21] >> 16, tfmt = c48[0x21] & 0xffff;
+    uint32_t spitch = c48[0x4b3] >> 16, sfmt = c48[0x4b4];
+    uint32_t sbase = c48[0x4b2];
+    uint64_t sbytes, tbytes, abytes;
+    hwaddr src, tgt, alp;
+    uint8_t *sbuf, *trow, *arow;
+    unsigned x, y;
+
+    g->op2_jobs++;
+    if (g->op2_jobs <= 16 || !(g->op2_jobs & (g->op2_jobs - 1))) {
+        error_report("Z63_GFX: op 2 #%" PRIu64 ": %ux%u <- %ux%u; target "
+                     "0x%08x pitch %u fmt 0x%x; source 0x%08x stride %u fmt "
+                     "%u; steps %d/%d", g->op2_jobs, tw, th, sw, sh,
+                     c48[0x20], tpitch, tfmt, sbase, spitch, sfmt, vstep,
+                     hstep);
+    }
+    if (tfmt != 0x72) {
+        return "an op 2 target that is not format 0x72";
+    }
+    if (sfmt != 3) {
+        return "an op 2 source that is not format 3 (RGBA8888)";
+    }
+    if (!z63_gfx_yuv_valid(g, 0x901)) {
+        return "op 2 with the YUV matrices (0x48 0x901) not loaded";
+    }
+    if (c48[0x2a] != c48[0x2b] && c48[0x2b] != 0xffffffffu) {
+        return "two different op 2 alpha planes (0x48 0x2a / 0x2b)";
+    }
+    if (vstep >= 0 || hstep <= 0) {
+        return "an op 2 step direction this model does not know";
+    }
+    if ((tw & 1) || (tpitch & 1) || tw > tpitch ||
+        sw > spitch || sh > (c48[0x4b3] & 0xffff)) {
+        return "an op 2 extent that does not fit its pitch";
+    }
+    sbytes = (uint64_t)spitch * 4 * sh;
+    tbytes = (uint64_t)tpitch * 2 * th;
+    abytes = (uint64_t)tpitch * th;
+    if (sbytes > 64 * MiB || tbytes > 64 * MiB || abytes > 64 * MiB) {
+        return "an op 2 surface over 64 MiB";
+    }
+    if (!z63_gfx_bus(g, sbase, sbytes, &src)) {
+        return "an op 2 source the engine's NoC window does not reach";
+    }
+    if (!z63_gfx_bus(g, c48[0x20], tbytes, &tgt)) {
+        return "an op 2 target the engine's NoC window does not reach";
+    }
+    if (!z63_gfx_bus(g, c48[0x2a], abytes, &alp)) {
+        return "an op 2 alpha plane the engine's NoC window does not reach";
+    }
+    sbuf = g_malloc(sbytes);
+    cpu_physical_memory_read(src, sbuf, sbytes);
+    trow = g_malloc((size_t)tw * 2);
+    arow = g_malloc(tw);
+    for (y = 0; y < th; y++) {
+        for (x = 0; x < tw; x += 2) {
+            uint8_t rgba[2][4];
+            uint8_t packed[4];
+            unsigned k;
+
+            for (k = 0; k < 2; k++) {
+                int64_t fx = (int64_t)(x + k) * sw * 2048 / tw;
+                int64_t fy = (int64_t)y * sh * 2048 / th;
+                int sx0 = (int)(fx >> 11), sy0 = (int)(fy >> 11);
+                unsigned wx = (unsigned)((fx >> 3) & 0xff);
+                unsigned wy = (unsigned)((fy >> 3) & 0xff);
+                int sx1, sy1;
+                unsigned c;
+
+                sx0 = sx0 < 0 ? 0 : (sx0 >= (int)sw ? (int)sw - 1 : sx0);
+                sy0 = sy0 < 0 ? 0 : (sy0 >= (int)sh ? (int)sh - 1 : sy0);
+                sx1 = sx0 + 1 < (int)sw ? sx0 + 1 : sx0;
+                sy1 = sy0 + 1 < (int)sh ? sy0 + 1 : sy0;
+                for (c = 0; c < 4; c++) {
+                    unsigned p00 = sbuf[((size_t)sy0 * spitch + sx0) * 4 + c];
+                    unsigned p10 = sbuf[((size_t)sy0 * spitch + sx1) * 4 + c];
+                    unsigned p01 = sbuf[((size_t)sy1 * spitch + sx0) * 4 + c];
+                    unsigned p11 = sbuf[((size_t)sy1 * spitch + sx1) * 4 + c];
+                    unsigned top = p00 * (256 - wx) + p10 * wx;
+                    unsigned bot = p01 * (256 - wx) + p11 * wx;
+
+                    rgba[k][c] = (uint8_t)((top * (256 - wy) + bot * wy) >> 16);
+                }
+            }
+            /* 0x72 packs two pixels as Y0 Y1 U V; alpha goes to its own plane
+             * one byte per pixel, pitch = the same pitch as the colour plane
+             * (as z63_gfx_render_yuva does). */
+            z63_gfx_yuv_encode(g, rgba, packed);
+            memcpy(trow + (x >> 1) * 4, packed, 4);
+            arow[x] = rgba[0][3];
+            arow[x + 1] = rgba[1][3];
+        }
+        cpu_physical_memory_write(tgt + (hwaddr)y * tpitch * 2, trow,
+                                  (size_t)tw * 2);
+        cpu_physical_memory_write(alp + (hwaddr)y * tpitch, arow, tw);
+    }
+    g_free(arow);
+    g_free(trow);
+    g_free(sbuf);
+    return NULL;
+}
+
 static bool z63_gfx_push_b(Z63Gfx *g, uint32_t word, hwaddr off)
 {
+    if (g->op2_pending) {
+        /* Payload words can have the same value as a header. */
+        g->op2[g->op2_got++] = word;
+        if (g->op2_got < ARRAY_SIZE(g->op2)) {
+            return true;
+        }
+        g->op2_pending = false;
+        {
+            const char *why = z63_gfx_op2_run(g);
+
+            if (why) {
+                z63_gfx_refuse(off, word, why);
+                return false;
+            }
+        }
+        return true;
+    }
     switch (g->b_phase) {
     case 0: {                                   /* a header */
         unsigned op = (word >> 12) & 0xf;
@@ -2246,6 +2423,11 @@ static bool z63_gfx_push_b(Z63Gfx *g, uint32_t word, hwaddr off)
             z63_gfx_first(g, 11, "FIFO B fence (0xd000) -> event bit 28");
             return true;
         }
+        if (word == 0x2000) {
+            g->op2_pending = true;
+            g->op2_got = 0;
+            return true;
+        }
         if (op == 0xb && (word & 0x0ffc) == 0) {
             g->b_reg = word >> 16;
             g->b_pairs = (word & 3) + 1;
@@ -2254,8 +2436,8 @@ static bool z63_gfx_push_b(Z63Gfx *g, uint32_t word, hwaddr off)
                           g->b_reg, g->b_pairs);
             return true;
         }
-        z63_gfx_refuse(off + 0x60, word, op == 0xc ? "a FIFO B read-back"
-                                                   : "an unknown FIFO B word");
+        z63_gfx_refuse(off, word, op == 0xc ? "a FIFO B read-back"
+                                             : "an unknown FIFO B word");
         return false;
     }
     case 1:                                     /* a value */
@@ -2268,7 +2450,7 @@ static bool z63_gfx_push_b(Z63Gfx *g, uint32_t word, hwaddr off)
         return true;
     default:                                    /* the next register */
         if (word & 0xffff) {
-            z63_gfx_refuse(off + 0x60, word, "a malformed FIFO B pair");
+            z63_gfx_refuse(off, word, "a malformed FIFO B pair");
             return false;
         }
         g->b_reg = word >> 16;
