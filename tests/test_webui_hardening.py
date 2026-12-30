@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import shutil
 import socket
 import tempfile
@@ -274,6 +275,28 @@ class RequestBoundaryTests(HandlerBase):
         self.assertIn('const releaseInputs=()=>{stopHold();', html)
         self.assertIn("addEventListener('blur',releaseInputs)", html)
         self.assertNotIn('touchQueue', html)
+
+    def test_gui_html_maps_camera_keyboard_shortcuts(self):
+        html = (Path(gui_server.__file__).with_name('gui.html')).read_text(encoding='utf-8')
+        match = re.search(r"const shortcutKeys=\{([^}]*)\};", html)
+        self.assertIsNotNone(match)
+        mapping = dict(re.findall(r"(\w+):'([a-z-]+)'", match.group(1)))
+        expected = {'ArrowUp': 'up', 'ArrowDown': 'down', 'ArrowLeft': 'left',
+                    'ArrowRight': 'right', 'Enter': 'ok', 'Escape': 'left',
+                    'm': 'menu', 'M': 'menu', 'p': 'play', 'P': 'play',
+                    'i': 'i', 'I': 'i', 'Delete': 'delete'}
+        self.assertEqual(mapping, expected)
+        buttons = set(re.findall(r'data-key="([^"]+)"', html))
+        self.assertLessEqual(set(mapping.values()), buttons)
+        self.assertLessEqual(set(mapping.values()), gui_server.DemoSession.KEYS)
+        self.assertIn("document.addEventListener('keydown',e=>{const key=shortcutKeys[e.key];", html)
+        self.assertIn('e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey', html)
+        self.assertIn("['INPUT','TEXTAREA','SELECT'].includes(tag)", html)
+        self.assertIn('isContentEditable', html)
+        self.assertIn("sessionStatus(lastPayload)!=='运行中'", html)
+        self.assertIn('e.preventDefault();sendKey(key)', html)
+        self.assertIn('键盘（运行中）', html)
+        self.assertEqual(html.count("api('/api/input'"), 1)
 
 
 class SessionHardeningTests(unittest.TestCase):

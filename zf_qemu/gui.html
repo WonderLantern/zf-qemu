@@ -24,7 +24,7 @@
   <aside class="left-rail">
     <div class="toolbar"><button id="start">启动</button><button id="stop">停止</button><button id="vm-pause">暂停</button><button id="vm-resume">继续</button><button id="vm-restart">重启</button><button id="download-lcd">下载后屏</button><button id="download-evf">下载 EVF</button><button id="refresh">刷新</button><span id="meta">未启动</span></div>
     <section class="readouts"><div class="readout-title"><h2>设备状态 / 日志</h2><a class="control" href="/api/log?download=1" download="zf-log.txt" style="color:#222;background:#e9ecea;text-decoration:none">下载日志</a><button class="control" id="log-pause" style="color:#222;background:#e9ecea" aria-pressed="false" title="暂停或继续日志视图滚动更新；下载不受影响">暂停日志</button><button class="control" id="raw-toggle" style="color:#222;background:#e9ecea">原始 JSON</button></div><div class="status-grid" id="state"></div><details open><summary title="仅显示日志末尾片段；完整内容请使用“下载日志”">运行与输入日志（末尾片段）</summary><pre class="raw" id="session-log">等待会话</pre></details><details id="raw"><summary>原始状态属性</summary><pre class="raw" id="raw-json">等待会话</pre></details></section>
-    <p class="left-footer">画面缓存刷新 3 FPS · 控件按原生 QEMU 输入模型驱动</p>
+    <p class="left-footer">画面缓存刷新 3 FPS · 控件按原生 QEMU 输入模型驱动<br>键盘（运行中）：方向键=导航 · Enter=OK · Esc=左/返回 · M=菜单 · P=回放 · I=信息 · Delete=删除</p>
   </aside>
   <section class="camera" aria-label="Nikon Zf 相机控制器">
     <div class="top">
@@ -149,6 +149,8 @@
     finally{pendingLifecycle=null;renderLifecycle(lastPayload);await refresh()}
   };
   const sendKey=key=>enqueueInput(()=>api('/api/input',{key})).catch(showError);let holdTimer=null,repeatTimer=null;const stopHold=()=>{clearTimeout(holdTimer);clearInterval(repeatTimer);holdTimer=repeatTimer=null};q('[data-key]').forEach(b=>{if(b.id==='fn')return;b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);sendKey(b.dataset.key);holdTimer=setTimeout(()=>repeatTimer=setInterval(()=>sendKey(b.dataset.key),180),420)};b.onpointerup=b.onpointercancel=b.onpointerleave=stopHold});
+  const shortcutKeys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'ok',Escape:'left',m:'menu',M:'menu',p:'play',P:'play',i:'i',I:'i',Delete:'delete'};
+  document.addEventListener('keydown',e=>{const key=shortcutKeys[e.key];if(!key||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;const t=e.target,tag=(t&&t.tagName)||'';if(t&&(t.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(tag)))return;if(sessionStatus(lastPayload)!=='运行中')return;e.preventDefault();sendKey(key)});
   $('start').onclick=()=>changeLifecycle('start');$('stop').onclick=()=>changeLifecycle('stop');$('refresh').onclick=refresh;$('raw-toggle').onclick=()=>{$('raw').open=!$('raw').open};
   $('log-pause').onclick=()=>{logPaused=!logPaused;const b=$('log-pause');b.textContent=logPaused?'继续日志':'暂停日志';b.setAttribute('aria-pressed',logPaused?'true':'false');if(!logPaused)refresh()};
   const vmAction=async action=>{operationError='';try{await api('/api/vm/'+action);await refresh()}catch(error){operationError=String(error);showError(error)}};
