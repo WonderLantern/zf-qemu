@@ -10,12 +10,14 @@
     "zf_qemu",
     "tools",
     "tests",
+    "plugins",
     "docs",
     "LICENSES"
   ],
   "license": "GPL-2.0-or-later for Zf-authored code; preserve applicable third-party licenses",
   "build_entrypoint": "tools/build.py",
   "runtime_entrypoint": "python3 -m zf_qemu",
+  "windows_entrypoint": "zf.ps1",
   "input_fingerprints": "zf_qemu/inputs.json",
   "documentation_images": [
     "docs/images/webui.png",

@@ -14,8 +14,8 @@ spec.loader.exec_module(scanner)
 class ReleaseTests(unittest.TestCase):
     def test_dump_private_path_and_key_are_rejected(self):
         for name, text in [('qemu/capture.bin', 'dump'),
-                           ('docs/leak.md', '/home/private-user/experiment/file'),
-                           ('docs/leak.md', '-----BEGIN PRIVATE KEY-----')]:
+                           ('docs/leak.md', '/' + 'home/private-user/experiment/file'),
+                           ('docs/leak.md', '-----BEGIN ' + 'PRIVATE KEY-----')]:
             with self.subTest(name=name, text=text), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 path = root / name

@@ -12,8 +12,8 @@ FORBIDDEN = {
 }
 TOP_LEVEL = {
     '.gitignore', 'AGENTS.md', 'COPYING', 'LICENSES', 'NOTICE.md', 'README.md',
-    'docs', 'publication-manifest.json', 'qemu', 'tests', 'tools', 'zf_qemu',
-    'config.example.json', 'requirements.txt',
+    'docs', 'publication-manifest.json', 'plugins', 'qemu', 'tests', 'tools', 'zf_qemu',
+    'config.example.json', 'requirements.txt', 'zf.ps1',
 }
 PRIVATE = (
     re.compile(r'(?i)\b[a-z]:[/\\](?:users|nikon-firmware|codexscratch)[/\\]'),

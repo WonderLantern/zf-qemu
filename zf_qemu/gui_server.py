@@ -1,21 +1,28 @@
 """Loopback browser GUI for an interactive, indefinite Zf QEMU session."""
 from __future__ import annotations
-import argparse, base64, json, os, socket, struct, subprocess, threading, time, zlib
+import argparse, base64, json, os, secrets, shutil, socket, struct, subprocess, tempfile, threading, time, zipfile, zlib
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .sd_upload import add_file as add_sd_file
+from . import sd_export
 from . import retro_dial_positions as retro
 from . import lens
-from .runtime import Configuration
+from .runtime import Configuration, terminate_process
 from .qmp import query as qmp_query
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = None
 GUI_MEDIA = USER_SD = USER_MICROSD = TEST_INPUT = TEST_RAW = None
+SESSION_TOKEN = ''
+SESSION_ID = ''
+STALE_AFTER = 5.0
+JSON_LIMIT = 64 * 1024
+BODY_DRAIN_LIMIT = 64 * 1024 * 1024
+BODY_DRAIN_SECONDS = 1.0
 # Zf active image raster established by native 6048x4032 captures.
 SENSOR_WIDTH, SENSOR_HEIGHT = 6048, 4032
 
@@ -97,12 +104,14 @@ class Session:
         self.stop_capture = threading.Event()
         self.properties = set()
         self.last_state_read = 0.0
-        self.cache = {'status': 'not-started', 'lcd': None, 'evf': None, 'toplcd': None, 'updated': 0}
+        self.cache = {'status': 'not-started', 'lcd': None, 'evf': None, 'toplcd': None,
+                      'updated': 0, 'frame_version': 0}
         self.lifecycle = "not-started"
         self.start_error = None
         self.log_path = None
         self.fn_held = False
         self.fn_locked = False
+        self.paused = False
         self.mode = 'photo'
         self.lens_path = CONFIG.state_dir / 'lens-settings.json'
         try:
@@ -186,6 +195,11 @@ class Session:
                     if status.get('running'):
                         self.lifecycle = 'running'
                         return {'run': str(self.run), 'status': 'running'}
+                    if status.get('status') == 'paused':
+                        self.qmp('cont')
+                        self.paused = False
+                        self.lifecycle = 'running'
+                        return {'run': str(self.run), 'status': 'running', 'resumed': True}
                 except Exception:
                     pass
                 self.proc.poll()
@@ -195,6 +209,7 @@ class Session:
             # arming the display slots after the lever moves.
             self.run, self.proc = CONFIG.launch(
                 TEST_RAW, ['li-cpu3=' + ('on' if self.mode == 'photo' else 'off')])
+            self.paused = False
             launched = time.monotonic()
             self.log_path = self.run / 'qemu.log'
             deadline = time.monotonic() + 90
@@ -234,8 +249,7 @@ class Session:
                 except Exception as exc:
                     last_error = exc
                 time.sleep(.2)
-            self.proc.terminate()
-            self.proc.wait(10)
+            terminate_process(self.proc)
             detail = self._startup_log()
             raise TimeoutError(f'QMP did not become ready: {last_error!r}; {detail or "no startup output"}')
 
@@ -263,18 +277,26 @@ class Session:
     def snapshot(self):
         # Publish transitions without waiting for the QMP/startup lock. Cache
         # dictionaries are replaced atomically by the capture worker.
-        snapshot = {'run': str(self.run) if self.run else None, **self.cache,
-                    'mode': self.mode, 'lens_settings': dict(self.lens_settings)}
+        snapshot = {'run': str(self.run) if self.run else None, 'session': SESSION_ID, **self.cache,
+                    'mode': self.mode, 'paused': self.paused,
+                    'lens_settings': dict(self.lens_settings)}
         if self.lifecycle in {'starting', 'stopping', 'failed'}:
             snapshot['status'] = self.lifecycle
             if self.start_error:
                 snapshot['error'] = self.start_error
+        elif self.proc and self.proc.poll() is None and self.paused:
+            snapshot['status'] = {'running': False, 'status': 'paused'}
         elif not self.proc or self.proc.poll() is not None:
             snapshot['status'] = 'stopped' if self.run else 'not-started'
         if snapshot['status'] in ('starting', 'stopping', 'stopped', 'not-started', 'failed'):
             snapshot.update(state={'mcu-mode-lever': MODE_LEVER[self.mode]},
                             lcd=None, evf=None, native_lcd=None,
                             native_evf=None, toplcd=None)
+        running = bool(self.proc and self.proc.poll() is None)
+        updated = float(self.cache.get('updated') or 0)
+        snapshot['stale'] = bool(running and updated and time.time() - updated > STALE_AFTER
+                                 and snapshot['status'] not in
+                                 ('starting', 'stopping', 'stopped', 'not-started', 'failed'))
         return snapshot
 
     def logs(self):
@@ -292,19 +314,103 @@ class Session:
         with self.lock:
             self.stop_capture.set()
             if self.proc and self.proc.poll() is None:
-                try: self.qmp('quit')
-                except Exception: self.proc.terminate()
-                try: self.proc.wait(5)
-                except subprocess.TimeoutExpired: self.proc.kill()
+                terminate_process(self.proc, lambda: self.qmp('quit'))
             self.cache = {'status': 'stopped', 'state': {}, 'lcd': None, 'evf': None,
                           'native_lcd': None, 'native_evf': None, 'test_input': False,
-                          'toplcd': None, 'updated': time.time()}
+                          'toplcd': None, 'updated': time.time(), 'frame_version': 0}
             self.lifecycle = "stopped"
             self.start_error = None
             self.fn_held = False
             self.fn_locked = False
+            self.paused = False
         if self.capture_thread and self.capture_thread is not threading.current_thread():
             self.capture_thread.join(5)
+
+    def _require_running(self):
+        if not self.proc or self.proc.poll() is not None:
+            raise RuntimeError('QEMU is not running')
+
+    def pause(self):
+        with self.lock:
+            self._require_running()
+            self.qmp('stop')
+            self.paused = True
+            return {'accepted': True, 'paused': True}
+
+    def resume(self):
+        with self.lock:
+            self._require_running()
+            self.qmp('cont')
+            self.paused = False
+            return {'accepted': True, 'paused': False}
+
+    def restart(self):
+        if self.lifecycle in {'starting', 'stopping'}:
+            raise RuntimeError('QEMU session is already changing state')
+        self.lifecycle = 'starting'
+        self.start_error = None
+        threading.Thread(target=self._restart_worker, daemon=True).start()
+        return {'accepted': True, 'restarted': True, 'pending': True}
+
+    def frame(self, view='lcd'):
+        if view not in {'lcd', 'evf'}:
+            raise ValueError('unsupported frame view')
+        with self.lock:
+            encoded = self.cache.get(view)
+        if not encoded:
+            raise RuntimeError('no frame available')
+        return base64.b64decode(encoded)
+
+    def _card_context(self, target):
+        if target not in {'sd', 'microsd'}:
+            raise ValueError('target must be sd or microsd')
+        if self.proc and self.proc.poll() is None:
+            raise RuntimeError('stop the QEMU session before reading or exporting the virtual card')
+        if self.run and (self.run / (target + '-working.qcow2')).is_file():
+            return self.run / (target + '-working.qcow2')
+        path = CONFIG.media_dir / (target + '.raw')
+        if not path.is_file():
+            raise RuntimeError('virtual card image does not exist yet; start a session once')
+        return path
+
+    def card_list(self, target='sd'):
+        image = self._card_context(target)
+        with self.lock:
+            with CONFIG.idle_guard():
+                return {'target': target, 'image': str(image),
+                        'files': sd_export.list_captures(image, CONFIG.qemu_img)}
+
+    def card_download(self, target, relative):
+        image = self._card_context(target)
+        with self.lock:
+            with CONFIG.idle_guard():
+                return sd_export.read_capture(image, relative, CONFIG.qemu_img)
+
+    def card_archive(self, target='sd'):
+        image = self._card_context(target)
+        with self.lock:
+            with CONFIG.idle_guard():
+                scratch = tempfile.mkdtemp(prefix='zf-card-export-')
+                try:
+                    root = Path(scratch) / 'card'
+                    root.mkdir()
+                    manifest = sd_export.export(image, root, CONFIG.qemu_img)
+                    (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+                    audit = {'files': [{'path': row['path'], 'size': row['size'], 'sha256': row['sha256'],
+                                        'kind': row.get('kind'), 'paired': row.get('paired', False)}
+                                       for row in manifest.get('files', [])],
+                             'counts': {key: value for key, value in manifest.items() if key.endswith('_count')},
+                             'total_bytes': manifest.get('total_bytes', 0)}
+                    (root / 'audit.json').write_text(json.dumps(audit, indent=2) + '\n', encoding='utf-8')
+                    archive = Path(scratch) / 'zf-card.zip'
+                    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+                        for item in sorted(root.rglob('*')):
+                            if item.is_file():
+                                bundle.write(item, item.relative_to(root).as_posix())
+                except Exception:
+                    shutil.rmtree(scratch, ignore_errors=True)
+                    raise
+                return archive, scratch, manifest
 
     def _slot_armed(self):
         """True once the display has produced its first OSD frame.
@@ -393,11 +499,37 @@ class Session:
                 log.write(json.dumps({'time': time.time(), 'key': 'fn', 'phase': phase}) + '\n')
             return {'accepted': True, 'key': 'fn', 'phase': phase, 'held': self.fn_held, 'locked': self.fn_locked}
 
+    Z9LAB_PROPERTIES = ('primary-d980-single-frame-state', 'engine15e2-jpeg-state',
+                        'engine152c-request-state', 'primary-d980-state')
+
+    def _read_z9lab(self):
+        """Read-only capture counters exposed by the /machine/z9lab child."""
+        result = {}
+        try:
+            names = {item['name'] for item in (self.qmp('qom-list', {'path': '/machine/z9lab'}) or [])}
+        except Exception as exc:
+            return {'error': str(exc)[:200]}
+        for prop in self.Z9LAB_PROPERTIES:
+            if prop not in names:
+                continue
+            try:
+                value = self.qmp('qom-get', {'path': '/machine/z9lab', 'property': prop})
+            except Exception as exc:
+                result[prop] = {'error': str(exc)[:200]}
+                continue
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    pass
+            result[prop] = value
+        return result
+
     def _read_state(self):
         names = {x['name'] for x in (self.qmp('qom-list', {'path': '/machine'}) or [])}
         result = {}
         for prop in ('zf-panel-state', 'zf-toplcd-state', 'mcu-navigation', 'mcu-button', 'mcu-fn', 'mcu-menu',
-                     'mcu-mode-adc', 'mcu-mode-lever', 'mcu-rotary', 'eye-near',
+                     'mcu-mode-adc', 'mcu-mode-lever', 'mcu-rotary', 'eye-near', 'touch',
                      'zf-eye-state', 'zf-aperture-display', 'zf-access-led-state',
                      'zf-charge-lamp-state', 'zf-charge-led-state', 'zf-lens-state', 'zf-retro-dial-profile',
                      'zf-sd-capability', 'zf-microsd-capability'):
@@ -408,6 +540,7 @@ class Session:
             try: result['zf-retro-dial-profile-parsed'] = json.loads(result['zf-retro-dial-profile'])
             except (TypeError, ValueError): pass
         result['retro-dial-codes'] = self._retro_codes()
+        result['z9lab'] = self._read_z9lab()
         if 'mcu-dial' in names:
             result['mcu-dial'] = '可用（写入式输入）'
         result['status'] = self.qmp('query-status')
@@ -502,6 +635,21 @@ class Session:
                         if mask < 0 or mask > (127 if row == 2 else 63): raise ValueError('invalid rotary mask')
                         value = f'row{row}={mask}'
                 prop = 'mcu-rotary'
+            elif kind == 'touch':
+                value = body.get('value', '')
+                if not isinstance(value, str): raise ValueError('touch value must be a string')
+                value = value.strip()
+                if value.lower() == 'up': value = ''
+                if value:
+                    points = value.split('+')
+                    if len(points) not in (1, 2): raise ValueError('touch takes x:y or x:y+x:y')
+                    for point in points:
+                        pair = point.split(':')
+                        if len(pair) != 2: raise ValueError('touch point must be x:y')
+                        try: x, y = int(pair[0]), int(pair[1])
+                        except ValueError: raise ValueError('touch coordinates must be integers')
+                        if not (0 <= x <= 1024 and 0 <= y <= 682): raise ValueError('touch outside 1024x682 panel')
+                prop = 'touch'
             else:
                 raise ValueError('unsupported control')
             if prop not in self.properties:
@@ -513,10 +661,14 @@ class Session:
                 matches = (bool(actual) == bool(value)) if kind == 'eye' else (str(actual) == str(value))
                 if not matches:
                     raise RuntimeError(f'exposure mode write did not stick: requested {value}, read {actual}')
+            elif kind == 'touch':
+                actual = self.qmp('qom-get', {'path': '/machine', 'property': prop})
+                if str(actual) != value:
+                    raise RuntimeError(f'touch write did not stick: requested {value!r}, read {actual!r}')
             with (self.run / 'gui-inputs.jsonl').open('a', encoding='utf-8') as log:
                 log.write(json.dumps({'time': time.time(), 'kind': kind, 'property': prop, 'value': value}) + '\n')
             response = {'accepted': True, 'kind': kind, 'property': prop, 'value': value}
-            if kind in {'mode', 'eye', 'lever'}: response['readback'] = actual
+            if kind in {'mode', 'eye', 'lever', 'touch'}: response['readback'] = actual
             if kind == 'retro':
                 response['readback'] = self.qmp('qom-get', {'path': '/machine', 'property': 'mcu-rotary'})
                 response['codes'] = self._retro_codes()
@@ -576,14 +728,21 @@ class Session:
                         ppm = self.run / 'gui-screen.ppm'
                         self.qmp('screendump', {'filename': str(ppm)})
                         lcd = ppm_png(ppm) if ppm.exists() else b''
+                    fresh_lcd, fresh_evf = b64(lcd), b64(evf)
                     with self.lock:
+                        changed = (fresh_lcd != self.cache.get('lcd') or
+                                   fresh_evf != self.cache.get('evf'))
+                        version = int(self.cache.get('frame_version', 0)) + (1 if changed else 0)
                         self.cache = {'status': state.get('status', {}), 'state': state,
-                                      'lcd': b64(lcd), 'evf': b64(evf),
-                                      'native_lcd': b64(lcd), 'native_evf': b64(evf),
+                                      'lcd': fresh_lcd, 'evf': fresh_evf,
+                                      'native_lcd': fresh_lcd, 'native_evf': fresh_evf,
                                       'test_input': False,
-                                      'toplcd': state.get('zf-toplcd-text') or state.get('zf-toplcd-state'), 'updated': time.time()}
+                                      'toplcd': state.get('zf-toplcd-text') or state.get('zf-toplcd-state'),
+                                      'updated': time.time(), 'frame_version': version}
             except Exception as exc:
-                with self.lock: self.cache = {'status': 'capture-error', 'error': repr(exc), 'updated': time.time()}
+                with self.lock:
+                    self.cache = {'status': 'capture-error', 'error': repr(exc), 'updated': time.time(),
+                                  'frame_version': int(self.cache.get('frame_version', 0))}
             time.sleep(max(0, interval - (time.monotonic() - began)) if interval > 0 else 1.0)
 
     def press(self, key, repeat=1, interval=.26):
@@ -646,15 +805,34 @@ def ppm_png(path):
 S = None
 HTML = ''
 class Handler(BaseHTTPRequestHandler):
+    timeout = 15  # close idle or slow loopback connections
+
     def out(self, obj, code=200):
-        raw = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw)
+        raw = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def send_error(self, code, message=None, explain=None):
+        try:
+            self.out({'error': message or ('HTTP %d' % code)}, code)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+
     def multipart(self):
+        content_type = self.headers.get('Content-Type', '')
+        if not content_type.lower().startswith('multipart/form-data'):
+            raise ValueError('上传请求需要 multipart/form-data')
         length = int(self.headers.get('Content-Length', '0'))
         if length <= 0 or length > 300 * 1024 * 1024:
             raise ValueError('上传请求大小不合法')
-        body = self.rfile.read(length)
+        body = self.read_body(length)
         message = BytesParser(policy=policy.default).parsebytes(
-            b'Content-Type: ' + self.headers.get('Content-Type', '').encode() + b'\r\n\r\n' + body)
+            b'Content-Type: ' + content_type.encode() + b'\r\n\r\n' + body)
         fields = {part.get_param('name', header='content-disposition'): part
                   for part in message.iter_parts() if part.get_content_disposition() == 'form-data'}
         file_part = fields.get('file')
@@ -663,66 +841,421 @@ class Handler(BaseHTTPRequestHandler):
         target_part = fields.get('target')
         target = target_part.get_content().strip() if target_part else 'sd'
         return target, file_part.get_filename(), file_part.get_payload(decode=True) or b''
+
+    def json_body(self):
+        header = self.headers.get('Content-Length')
+        try:
+            length = int(header or '0')
+        except ValueError:
+            raise ValueError('Content-Length 不合法') from None
+        if length < 0:
+            raise ValueError('Content-Length 不合法')
+        if length > JSON_LIMIT:
+            raise ValueError('JSON 请求体超过 64 KiB 上限')
+        if length == 0:
+            return {}
+        raw = self.read_body(length)
+        content_type = (self.headers.get('Content-Type') or '').split(';', 1)[0].strip().lower()
+        if content_type != 'application/json':
+            raise ValueError('JSON 端点需要 Content-Type: application/json')
+        try:
+            body = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            raise ValueError('JSON 请求体无法解析') from None
+        if not isinstance(body, dict):
+            raise ValueError('JSON 请求体必须是对象')
+        return body
+
+    def read_body(self, length):
+        data = self.rfile.read(length)
+        self._body_remaining = max(0, getattr(self, '_body_remaining', 0) - len(data))
+        return data
+
+    def drain_body(self):
+        """Briefly discard unread request bytes so an early error reply is not lost to a TCP reset."""
+        remaining = getattr(self, '_body_remaining', 0)
+        if remaining <= 0:
+            return
+        limit = min(remaining, BODY_DRAIN_LIMIT)
+        deadline = time.monotonic() + BODY_DRAIN_SECONDS
+        original = self.connection.gettimeout()
+        try:
+            self.connection.settimeout(0.2)
+            while limit > 0 and time.monotonic() < deadline:
+                try:
+                    chunk = self.rfile.read1(min(limit, 65536))
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                limit -= len(chunk)
+                remaining -= len(chunk)
+        finally:
+            try:
+                self.connection.settimeout(original)
+            except OSError:
+                pass
+        self._body_remaining = max(0, remaining)
+        if self._body_remaining:
+            self.close_connection = True
+
+    def local_port(self):
+        try:
+            return int(self.server.server_address[1])
+        except (AttributeError, IndexError, TypeError, ValueError):
+            return None
+
+    def check_host(self):
+        hosts = self.headers.get_all('Host') or []
+        if len(hosts) != 1:
+            return None
+        host = hosts[0].strip()
+        try:
+            parsed = urlparse('http://' + host)
+            port = parsed.port
+        except ValueError:
+            return None
+        port = 80 if port is None else port
+        bound = self.local_port()
+        if (parsed.hostname not in ('127.0.0.1', 'localhost') or parsed.username
+                or parsed.password or parsed.path not in ('', '/') or parsed.query):
+            return None
+        if bound is not None and port != bound:
+            return None
+        return host
+
+    def check_origin(self, host):
+        origins = self.headers.get_all('Origin') or []
+        if not origins:
+            return True
+        return len(origins) == 1 and origins[0].strip().lower() == ('http://' + host).lower()
+
+    def check_request(self):
+        host = self.check_host()
+        if host is None:
+            self.out({'error': 'Host 不被允许'}, 403)
+            return False
+        if not self.check_origin(host):
+            self.out({'error': 'Origin 不被允许'}, 403)
+            return False
+        return True
+
+    def check_token(self):
+        supplied = self.headers.get('X-Zf-Token', '')
+        return bool(SESSION_TOKEN) and secrets.compare_digest(supplied, SESSION_TOKEN)
+
+    def _send_bytes(self, content_type, data, filename=None):
+        self.send_response(200)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(data)))
+        if filename:
+            self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(filename))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_file(self, content_type, path, filename=None):
+        self.send_response(200)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(path.stat().st_size))
+        if filename:
+            self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(filename))
+        self.end_headers()
+        with path.open('rb') as stream:
+            shutil.copyfileobj(stream, self.wfile)
+
     def do_GET(self):
-        if urlparse(self.path).path == '/':
+        try:
+            if not self.check_request():
+                return
+            self._do_get()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
+        except Exception as exc:
+            self._fail(exc)
+
+    def _do_get(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+        if path == '/':
             raw = (ROOT / 'gui.html').read_text(encoding='utf-8')
             raw = raw.replace('__RETRO_LABELS__', json.dumps(retro.LABELS, ensure_ascii=False))
             raw = raw.replace('__LENS_APERTURES__', json.dumps(lens.APERTURES))
+            raw = raw.replace('__ZF_TOKEN__', SESSION_TOKEN)
             raw = raw.encode('utf-8')
-            self.send_response(200); self.send_header('Cache-Control', 'no-store'); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Content-Length', str(len(raw))); self.end_headers(); self.wfile.write(raw); return
-        if urlparse(self.path).path == '/api/state':
+            self.send_response(200)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if path == '/api/state':
             self.out(S.snapshot())
             return
-        if urlparse(self.path).path == '/api/log':
-            raw = S.logs().encode(); self.send_response(200); self.send_header('Content-Type','text/plain; charset=utf-8'); self.send_header('Content-Length',str(len(raw))); self.end_headers(); self.wfile.write(raw); return
+        if path == '/api/log':
+            raw = S.logs().encode()
+            self.send_response(200)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Type', 'text/plain; charset=utf-8')
+            if (query.get('download') or ['0'])[0].lower() in ('1', 'true', 'yes'):
+                filename = 'zf-log-' + time.strftime('%Y%m%d-%H%M%S') + '.txt'
+                self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(filename))
+            self.send_header('Content-Length', str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if path == '/api/frame':
+            view = (query.get('view') or ['lcd'])[0]
+            data = S.frame(view)
+            download = (query.get('download') or ['0'])[0].lower() in ('1', 'true', 'yes')
+            filename = ('zf-' + view + '-' + time.strftime('%Y%m%d-%H%M%S') + '.png') if download else None
+            self._send_bytes('image/png', data, filename)
+            return
+        if path == '/api/sd/list':
+            self.out(S.card_list((query.get('target') or ['sd'])[0]))
+            return
+        if path == '/api/sd/export':
+            scratch = None
+            try:
+                target = (query.get('target') or ['sd'])[0]
+                archive, scratch, _manifest = S.card_archive(target)
+                self._send_file('application/zip', archive,
+                                'zf-' + target + '-' + time.strftime('%Y%m%d-%H%M%S') + '.zip')
+            finally:
+                if scratch:
+                    shutil.rmtree(scratch, ignore_errors=True)
+            return
+        if path.startswith('/api/sd/file/'):
+            target = (query.get('target') or ['sd'])[0]
+            relative = unquote(path[len('/api/sd/file/'):])
+            name, data = S.card_download(target, relative)
+            extension = name.lower().rsplit('.', 1)[-1] if '.' in name else ''
+            content_type = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'mov': 'video/quicktime',
+                            'mp4': 'video/mp4', 'hif': 'image/heif', 'heic': 'image/heif'}.get(
+                                extension, 'application/octet-stream')
+            self._send_bytes(content_type, data, name)
+            return
         self.send_error(404)
+
     def do_POST(self):
         try:
-            path = urlparse(self.path).path
-            if path == '/api/sd-upload':
-                target, filename, payload = self.multipart()
-                self.out(S.upload(target, filename, payload))
+            header = self.headers.get('Content-Length')
+            try:
+                self._body_remaining = max(0, int(header or '0'))
+            except ValueError:
+                self._body_remaining = 0
+            if not self.check_request():
                 return
-            if path == '/api/test-input-reset':
-                self.out(S.reset_test_input())
+            if not self.check_token():
+                self.out({'error': '会话已更换，请刷新页面'}, 403)
                 return
-            if path == '/api/test-input-upload':
-                _target, filename, payload = self.multipart()
-                self.out(S.upload_test_input(filename, payload))
-                return
-            n = int(self.headers.get('Content-Length', '0')); body = json.loads(self.rfile.read(n) or b'{}')
-            if path == '/api/start': result = S.start()
-            elif path == '/api/stop': S.stop(); result = {'status': 'stopped'}
-            elif path == '/api/input': result = S.press(body['key'], body.get('repeat', 1), body.get('interval', .26))
-            elif path == '/api/control': result = S.control(body)
-            else: self.send_error(404); return
-            self.out(result)
+            self._do_post()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
         except Exception as exc:
-            if urlparse(self.path).path == '/api/start':
+            self._fail(exc)
+        finally:
+            self.drain_body()
+
+    def _do_post(self):
+        path = urlparse(self.path).path
+        if path == '/api/sd-upload':
+            target, filename, payload = self.multipart()
+            self.out(S.upload(target, filename, payload))
+            return
+        if path == '/api/test-input-reset':
+            self.out(S.reset_test_input())
+            return
+        if path == '/api/test-input-upload':
+            _target, filename, payload = self.multipart()
+            self.out(S.upload_test_input(filename, payload))
+            return
+        if path == '/api/vm/pause':
+            self.out(S.pause())
+            return
+        if path == '/api/vm/resume':
+            self.out(S.resume())
+            return
+        if path == '/api/vm/restart':
+            self.out(S.restart())
+            return
+        body = self.json_body()
+        if path == '/api/start':
+            try:
+                result = S.start()
+            except Exception as exc:
                 S.start_error = repr(exc)
                 S.lifecycle = 'failed'
-            self.out({'error': repr(exc)}, 500)
+                raise
+            self.out(result)
+            return
+        if path == '/api/stop':
+            S.stop()
+            self.out({'status': 'stopped'})
+            return
+        if path == '/api/input':
+            self.out(S.press(body.get('key'), body.get('repeat', 1), body.get('interval', .26)))
+            return
+        if path == '/api/control':
+            self.out(S.control(body))
+            return
+        self.send_error(404)
+
+    def _fail(self, exc):
+        if isinstance(exc, (ValueError, KeyError)):
+            code = 400
+        elif isinstance(exc, FileNotFoundError):
+            code = 404
+        elif isinstance(exc, RuntimeError):
+            code = 409
+        elif isinstance(exc, (OSError, TimeoutError, ConnectionError)):
+            code = 503
+        else:
+            code = 500
+        try:
+            self.out({'error': str(exc)[:300] or exc.__class__.__name__}, code)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+
     def log_message(self, *_): pass
 
+
+class DemoSession:
+    """Offline stand-in for 'web --dry-run': no firmware, QEMU or card files."""
+    KEYS = frozenset({'menu', 'up', 'down', 'left', 'right', 'ok', 'play', 'delete',
+                      'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie',
+                      'display-mode', 'fn', 'half-shutter', 'shutter'})
+
+    def __init__(self):
+        self.paused = False
+        self.frame_png = make_test_chart_png(1024, 682)
+        self.frame_version = 1
+
+    def snapshot(self):
+        status = {'running': not self.paused, 'status': 'paused' if self.paused else 'running'}
+        return {'run': None, 'status': status, 'demo': True, 'paused': self.paused,
+                'session': SESSION_ID, 'frame_version': self.frame_version,
+                'mode': 'photo', 'stale': False, 'updated': time.time(),
+                'state': {'mcu-mode-lever': 'idle', 'mcu-mode-adc': '0'},
+                'lcd': b64(self.frame_png), 'evf': b64(self.frame_png),
+                'native_lcd': None, 'native_evf': None, 'toplcd': None,
+                'test_input': False, 'lens_settings': dict(lens.DEFAULT)}
+
+    def logs(self):
+        return 'web --dry-run：离线演示会话，未连接 QEMU，也没有读取任何固件或卡片文件。'
+
+    def frame(self, view='lcd'):
+        if view not in {'lcd', 'evf'}:
+            raise ValueError('unsupported frame view')
+        return self.frame_png
+
+    def card_list(self, target='sd'):
+        if target not in {'sd', 'microsd'}:
+            raise ValueError('target must be sd or microsd')
+        return {'target': target, 'image': '(dry-run)', 'files': []}
+
+    def card_download(self, target, relative):
+        raise ValueError('dry-run 没有真实卡片文件')
+
+    def card_archive(self, target='sd'):
+        if target not in {'sd', 'microsd'}:
+            raise ValueError('target must be sd or microsd')
+        scratch = tempfile.mkdtemp(prefix='zf-card-dryrun-')
+        root = Path(scratch) / 'card'
+        root.mkdir()
+        manifest = {'files': [], 'jpg_count': 0, 'nef_count': 0, 'mov_count': 0,
+                    'total_bytes': 0, 'dry_run': True}
+        (root / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+        archive = Path(scratch) / 'zf-card.zip'
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+            bundle.write(root / 'manifest.json', 'manifest.json')
+        return archive, scratch, manifest
+
+    def upload(self, target, filename, payload):
+        raise RuntimeError('dry-run 会话不写入虚拟卡')
+
+    def upload_test_input(self, filename, payload):
+        raise RuntimeError('dry-run 会话不写测试图')
+
+    def reset_test_input(self, restart=True):
+        return {'name': 'dry-run', 'bytes': 0, 'width': 0, 'height': 0,
+                'path': '(dry-run)', 'restarted': False}
+
+    def start(self):
+        self.paused = False
+        return {'run': '(dry-run)', 'status': 'running'}
+
+    def stop(self):
+        self.paused = False
+        return {'status': 'stopped'}
+
+    def pause(self):
+        self.paused = True
+        return {'accepted': True, 'paused': True}
+
+    def resume(self):
+        self.paused = False
+        return {'accepted': True, 'paused': False}
+
+    def restart(self):
+        return {'accepted': True, 'restarted': True, 'pending': True}
+
+    def press(self, key, repeat=1, interval=.26):
+        if key not in self.KEYS:
+            raise ValueError('unsupported key')
+        return {'accepted': repeat, 'key': key, 'demo': True}
+
+    def control(self, body):
+        kind = body.get('kind')
+        if kind == 'lens':
+            settings = lens.validate(body)
+            return {'accepted': True, 'kind': 'lens', 'settings': settings}
+        if kind in {'fn', 'eye', 'mode', 'lever', 'dial', 'retro', 'touch'}:
+            return {'accepted': True, 'kind': kind, 'demo': True}
+        raise ValueError('unsupported control')
+
+
 def configure(config):
-    global CONFIG, GUI_MEDIA, USER_SD, USER_MICROSD, TEST_INPUT, TEST_RAW, S
+    global CONFIG, GUI_MEDIA, USER_SD, USER_MICROSD, TEST_INPUT, TEST_RAW, S, SESSION_TOKEN, SESSION_ID
     CONFIG = config
     GUI_MEDIA = config.media_dir
     USER_SD, USER_MICROSD = GUI_MEDIA / 'sd.raw', GUI_MEDIA / 'microsd.raw'
     TEST_INPUT, TEST_RAW = GUI_MEDIA / 'test-input.png', GUI_MEDIA / 'test-input.nz9raw'
+    SESSION_TOKEN = secrets.token_hex(24)
+    SESSION_ID = secrets.token_hex(8)
     S = Session()
 
 
-def serve(port=8766):
+def configure_demo():
+    global CONFIG, S, SESSION_TOKEN, SESSION_ID
+    CONFIG = None
+    SESSION_TOKEN = secrets.token_hex(24)
+    SESSION_ID = secrets.token_hex(8)
+    S = DemoSession()
+
+
+def serve(port=8766, dry_run=False):
     import signal
     if not 1 <= port <= 65535:
         raise ValueError('Port must be between 1 and 65535')
-    S.reset_test_input(restart=False)
+    if dry_run:
+        configure_demo()
+    else:
+        if S is None:
+            raise RuntimeError('configure() must be called before serve()')
+        S.reset_test_input(restart=False)
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     def stop(*_):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
-    print(f'Zf QEMU GUI: http://127.0.0.1:{port}', flush=True)
+    print(f'Zf QEMU GUI: http://127.0.0.1:{port}' + (' (dry-run)' if dry_run else ''), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

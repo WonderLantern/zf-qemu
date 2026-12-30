@@ -39,6 +39,8 @@ python3 tools/build.py --jobs 4
 
 The build tool obtains official QEMU source only, verifies its pinned revision, installs this repository's maintained model files, and builds both `qemu-system-aarch64` and `qemu-img` in `.cache/build`. For an offline build, provide an existing official checkout with `--source /path/to/qemu`; see [build details](docs/build.md).
 
+On Windows, `zf.ps1` runs the same commands inside WSL with the repository as the working directory: `\.\zf.ps1 build -Jobs 4`, `\.\zf.ps1 verify`, `\.\zf.ps1 plan -Config D:\zf-local\config.json`, `\.\zf.ps1 run`, `\.\zf.ps1 web -Port 8766` and `\.\zf.ps1 demo -Port 8766`; `-DryRun` prints the WSL command without running it. The configuration comes from `-Config`, then the `ZF_QEMU_CONFIG` environment variable, then `.local\config.json` or `config.local.json` under the repository.
+
 ## Configure your local inputs
 
 Copy `config.example.json` to a local configuration outside the public source tree. Fill in the executable, input and state paths. Relative paths resolve against the configuration file. Fixed firmware sizes/hashes and local-image requirements are described in [input requirements](docs/inputs.md); `zf_qemu/inputs.json` contains fixed firmware fingerprints only.
@@ -62,9 +64,21 @@ python3 -m zf_qemu run --config /path/to/local-config.json --seconds 120
 
 # Browser console, bound to localhost only
 python3 -m zf_qemu web --config /path/to/local-config.json --port 8766
+
+# Print the validated launch plan (command + manifest) without starting QEMU
+python3 -m zf_qemu run --config /path/to/local-config.json --check-only
+
+# Offline WebUI demo: no firmware, QEMU process or card files
+python3 -m zf_qemu web --dry-run --port 8766
 ```
 
-Open `http://127.0.0.1:8766/` for the WebUI. It includes LCD/EVF output at 3 FPS, a segment top display, native button/dial inputs, persistent selectors, Fn hold/lock, LED readouts, local SD/microSD uploads, and custom sensor test images. Disabled controls identify unfinished model features. Stop the VM before copying files to a card. Changing sensor images restarts the running VM because the source is loaded at startup.
+Open `http://127.0.0.1:8766/` for the WebUI. It includes LCD/EVF output at 3 FPS, a segment top display, native button/dial inputs, rear-LCD touch input, persistent selectors, Fn hold/lock, LED readouts, local SD/microSD uploads, DCIM capture listing and ZIP export, pause/resume/restart, LCD/EVF PNG downloads, and custom sensor test images. Disabled controls identify unfinished model features. Stop the VM before copying files to or reading/exporting files from a card. Changing sensor images restarts the running VM because the source is loaded at startup. The WebUI rejects non-loopback Host/Origin headers, requires a per-session token (`X-Zf-Token`) on every POST, marks a session whose frame cache is older than 5 s as stale, shows the model's read-only capture counters (`/machine/z9lab`) when present, and holds the single-VM state lock while reading a card.
+
+Optional read-only execution tracing lives in a separate opt-in QEMU plugin ([plugins/README.md](plugins/README.md)): build it against the same QEMU source with `python3 plugins/build.py`, then pass `--plugin SPEC` to `python3 -m zf_qemu run` (for example `--plugin .cache/zftrace.so,out=/tmp/zf-trace.jsonl,calls=0x40160040`). Default sessions never load a plugin; the launch manifest records each plugin's path, options and SHA256.
+
+A CLI session can replay a JSON input plan after QMP is ready: `python3 -m zf_qemu run --config /path/to/local-config.json --replay plan.json`. The plan is a non-empty JSON array (at most 1000 actions) of objects with exactly `after` (non-decreasing host monotonic seconds relative to replay start, 0–3000), `kind` (`key` or `control`) and `value`; keys match the WebUI keys, and control objects support `mode`, `eye`, `dial`, `retro` and `touch`. Invalid plans fail before QEMU starts, `--check-only` adds a replay summary, and each executed action is appended to `replay.jsonl` in the run directory. This is host-time scheduling, not guest virtual time; see [docs/usage.zh-CN.md](docs/usage.zh-CN.md) for an example.
+
+QEMU is started in its own process group; stop and restart signal only the group of the process this session launched, never other QEMU processes.
 
 The shared profile deliberately uses functional sensor/ISP models and synthetic battery/lens behavior. It does not establish physical-camera fidelity, optical quality, full Linux startup or working video recording. Read [verification limits](docs/verification-status.md) before interpreting results.
 
@@ -74,6 +88,9 @@ Edit the actual sources in `qemu/hw`, `qemu/include`, `qemu/target` and `qemu/co
 
 ```sh
 git worktree add -b codex/my-change ../zf-qemu-my-change main
+python3 tools/check.py   # unit tests + C contracts + release scan
+python3 tools/audit_privacy.py            # tracked-source privacy pattern audit
+python3 tools/audit_privacy.py --history  # also scan every reachable Git object
 python3 tests/run_contracts.py
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 tests/check_release_tree.py .
@@ -85,6 +102,6 @@ Each worktree has its own ignored build cache. Keep configuration, firmware, sta
 
 Zf-authored model sources use GPL-2.0-or-later. Upstream and imported components retain their licenses and copyright notices. See [COPYING](COPYING), [QEMU licensing](LICENSES/QEMU-LICENSE.txt) and [NOTICE.md](NOTICE.md).
 
-Thanks to [WonderLantern/z9-qemu](https://github.com/WonderLantern/z9-qemu), [WonderLantern/z63-qemu](https://github.com/WonderLantern/z63-qemu) and [WonderLantern/zr-qemu](https://github.com/WonderLantern/zr-qemu) for their shared EXPEED 7 model work. This project is independent and is not affiliated with or endorsed by Nikon Corporation.
+Thanks to [WonderLantern/z9-qemu](https://github.com/WonderLantern/z9-qemu), [WonderLantern/z63-qemu](https://github.com/WonderLantern/z63-qemu) and [WonderLantern/zr-qemu](https://github.com/WonderLantern/zr-qemu) for their shared EXPEED 7 model work, to [WonderLantern/Z50II-QEMU](https://github.com/WonderLantern/Z50II-QEMU) for the read-only FAT32/DCIM export approach adapted in `zf_qemu/sd_export.py` (GPL-2.0-or-later), and to [WonderLantern/z8-qemu](https://github.com/WonderLantern/z8-qemu) for the WebUI request-boundary, session-token and stale-state design and the read-only trace plugin design adapted in `plugins/zftrace.c` (GPL-2.0-or-later). This project is independent and is not affiliated with or endorsed by Nikon Corporation.
 
 中文运行说明见 [docs/usage.zh-CN.md](docs/usage.zh-CN.md)。
