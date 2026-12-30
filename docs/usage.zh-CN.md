@@ -5,12 +5,12 @@ Windows 用户请在 WSL 中执行命令。仓库仅发布源码、合成测试�
 Windows 下也可以用仓库根的 `zf.ps1` 经 WSL 执行同样的命令：`.\zf.ps1 build -Jobs 4`、`.\zf.ps1 verify`、`.\zf.ps1 plan -Config D:\zf-local\config.json`、`.\zf.ps1 run`、`.\zf.ps1 web -Port 8766`、`.\zf.ps1 demo -Port 8766`；`-DryRun` 只打印将要执行的 WSL 命令而不运行。配置路径依次取 `-Config`、环境变量 `ZF_QEMU_CONFIG`、仓库下 `.local\config.json` 或 `config.local.json`。
 
 1. 按 README 安装构建依赖，运行 `python3 tools/build.py --jobs 4`。默认仅下载官方 QEMU 源码，生成的构建缓存不会提交。
-2. 将 `config.example.json` 复制到本地私有位置，填写 QEMU 和五项输入路径。输入规格见 `inputs.md`。`state_dir` 选择一个较短的 Linux 路径，用于 Unix socket、卡片、日志和运行结果。
-3. 运行 `python3 -m zf_qemu verify --config /path/to/local-config.json`：固定固件组件检查长度和 SHA256；本地 `snor_user`、可选 `nand` 只检查文件存在且可读，不计算或绑定其大小、SHA256。
+2. 将 `config.example.json` 复制到本地私有位置，填写 QEMU 和六项输入路径。输入规格见 `inputs.md`。`state_dir` 选择一个较短的 Linux 路径，用于 Unix socket、卡片、日志和运行结果。
+3. 运行 `python3 -m zf_qemu verify --config /path/to/local-config.json`：固定固件组件检查长度和 SHA256；本地 `snor_user`、`nand` 只检查文件存在且可读，不计算或绑定其大小、SHA256。
 4. 命令行运行：`python3 -m zf_qemu run --config /path/to/local-config.json`，按 Ctrl+C 停止。只打印启动计划（校验输入并输出命令行与 manifest，不启动 QEMU、不写 state_dir）：`python3 -m zf_qemu run --config /path/to/local-config.json --check-only`。
 5. 网页运行：`python3 -m zf_qemu web --config /path/to/local-config.json --port 8766`，打开 `http://127.0.0.1:8766/` 后点击“启动”。不接固件/QEMU 的离线演示：`python3 -m zf_qemu web --dry-run --port 8766`（仅合成画面与状态，不读写卡片）。
 
-`inputs.snor_user` 填自己的 Zf 导出的 SNOR_USER 用户区原始镜像，不填 EG、整包固件或未经提取的整片 Flash dump。`inputs.nand` 填兼容模型的模拟 NAND 镜像模板，不填 LI 文件；没有模板时省略这个可选键。两类镜像均保存在本机，具体格式和配置示例见 `inputs.md`。
+`inputs.snor_user` 填自己的 Zf 导出的 SNOR_USER 用户区原始镜像，不填 EG、整包固件或未经提取的整片 Flash dump。`inputs.nand` 填兼容模型的模拟 NAND 镜像模板，不填 LI 文件。两类本地镜像均为必填项，保存在本机，具体格式和配置示例见 `inputs.md`。
 
 命令行和网页共用启动实现，均明确加载 LI，默认没有会话时限。QEMU 以独立进程组启动（`start_new_session=True`），停止/重启只对本次启动的进程组发信号（先 QMP quit，再 SIGTERM，超时 SIGKILL），不会搜索或终止其他 QEMU 进程。网页只监听 localhost，并校验 Host/Origin 必须为同端口回环地址；每次启动生成会话 token，页面内所有 POST 自动携带 `X-Zf-Token`，缺头或跨站请求返回 403。画面缓存超过 5 秒未更新时状态显示“画面停更”。读取/导出卡片期间持有 state_dir 会话锁，另一会话占用同一 state_dir 时直接报错。设备状态里的“拍图 D980 / JPEG 引擎 / 152C 请求”来自模型只读属性 `/machine/z9lab`，仅当模型提供时出现。两张空白 FAT32 模拟卡自动生成，上传文件、列出/下载 DCIM 画面或导出 ZIP 前都须停止虚拟机。自定义图片作为传感器输入，不覆盖 LCD/EVF 输出；修改输入后会重启正在运行的虚拟机。
 

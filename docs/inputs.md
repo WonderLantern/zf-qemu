@@ -11,14 +11,14 @@ The launcher checks the following fixed Zf C3.01 firmware components by length a
 
 No input files or firmware extraction/decryption tools are supplied. A matching fingerprint identifies the supported byte sequence; it is not a manufacturer authentication, signing or flashing result.
 
-The shared CLI/WebUI profile requires these four firmware components plus a local `snor_user` image. LI is passed explicitly as `li-image`; presence of a NAND file never substitutes for that argument.
+The shared CLI/WebUI profile requires these four firmware components plus local `snor_user` and `nand` images. LI is passed explicitly as `li-image`; the NAND image never substitutes for that argument.
 
 Local image parameters:
 
 | Configuration key | What to provide |
 | --- | --- |
 | `snor_user` (required) | A raw SNOR_USER serial-flash user-region image exported from your own Zf. Supply the user-region image, rather than EG, LI, a complete firmware update package or an unprocessed whole-flash dump. The region may contain device-specific settings and logs; keep it private. |
-| `nand` (optional) | An existing emulated NAND image compatible with this model, such as a locally provisioned template containing LI. Supply the NAND image itself, rather than the LI component file. Omit this key if you have no template; do not use an empty string as its value. |
+| `nand` (required) | An existing emulated NAND image compatible with this model, such as a locally provisioned template containing LI. Supply the NAND image itself, rather than the LI component file; do not use an empty string as its value. The launcher copies it into each fresh run before the model starts. |
 
 For example, these entries belong inside your local configuration's `inputs` object, alongside the four fixed firmware paths:
 
@@ -31,7 +31,7 @@ For example, these entries belong inside your local configuration's `inputs` obj
 
 Both images can vary between users and runs. The launcher checks only that these files exist and can be read; it neither computes their SHA256 nor compares their lengths against fixed values. No individual image sizes or fingerprints are published. These files must still be compatible with the model's image format and geometry; a readable file alone does not guarantee a successful guest boot.
 
-The optional NAND template is copied into each fresh run before use. Without it, the model uses its default NAND initialization; this is not a claim of an equivalent provisioned filesystem.
+The required NAND image is copied into each fresh run before use. A model started outside the launcher without a `nand=` argument falls back to its built-in default NAND initialization; that is not a claim of an equivalent provisioned filesystem.
 
 The optional configuration `media` object accepts `sd` and `microsd` paths to local raw FAT32 templates. They are copied into private state storage before use. Otherwise the launcher generates empty synthetic cards. Guest writes use per-run qcow2 overlays. These cards are user data, not authenticated firmware inputs, and have no fixed expected hash.
 

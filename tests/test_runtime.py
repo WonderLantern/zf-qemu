@@ -49,12 +49,14 @@ class RuntimeTests(unittest.TestCase):
                                         'state_dir': 'state'}))
             config = runtime.Configuration.load(path)
             self.assertEqual(config.inputs['li'], root / 'inputs/li')
+            self.assertEqual(config.inputs['nand'], root / 'inputs/nand')
             self.assertEqual(config.qemu_img, root / 'build/qemu-img')
             self.assertEqual(config.state_dir, root / 'state')
             data = json.loads(path.read_text())
-            data['inputs']['nand'] = 'inputs/nand'
+            del data['inputs']['nand']
             path.write_text(json.dumps(data))
-            self.assertEqual(runtime.Configuration.load(path).inputs['nand'], root / 'inputs/nand')
+            with self.assertRaisesRegex(ValueError, 'missing=.*nand'):
+                runtime.Configuration.load(path)
             del data['inputs']['li']
             path.write_text(json.dumps(data))
             with self.assertRaisesRegex(ValueError, 'missing=.*li'):
@@ -64,6 +66,7 @@ class RuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             inputs = {key: root / key for key in runtime.REQUIRED}
+            inputs['nand'].write_bytes(b'synthetic nand template')
             config = runtime.Configuration(inputs, Path('/bin/true'), Path('/bin/true'), root, {})
             run = config.new_run()
             with patch('zf_qemu.runtime.subprocess.run') as call:
@@ -72,6 +75,9 @@ class RuntimeTests(unittest.TestCase):
             machine = command[command.index('-machine') + 1]
             self.assertIn('li-image=' + str(inputs['li']), machine)
             self.assertIn('mcu-image=' + str(inputs['mcu']), machine)
+            self.assertIn('nand=' + str(run / 'nand-working.img'), machine)
+            self.assertEqual((run / 'nand-working.img').read_bytes(), b'synthetic nand template')
+            self.assertEqual(inputs['nand'].read_bytes(), b'synthetic nand template')
             self.assertIn('zf-sd-drive=zf-sd', machine)
             self.assertIn('zf-microsd-drive=zf-microsd', machine)
             self.assertIn('-nic', command)

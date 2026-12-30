@@ -18,7 +18,7 @@ from .media import create_card
 PACKAGE = Path(__file__).resolve().parent
 EXPECTED = json.loads((PACKAGE / 'inputs.json').read_text())
 LOCAL_IMAGES = frozenset({'snor_user', 'nand'})
-REQUIRED = ('eg', 'loader', 'snor_user', 'li', 'mcu')
+REQUIRED = ('eg', 'loader', 'snor_user', 'li', 'mcu', 'nand')
 PLUGIN_OPTIONS = frozenset({'out', 'cpu', 'calls', 'lo', 'hi', 'pclo', 'pchi',
                             'limit', 'per_site', 'app_log', 'access'})
 PROFILE = (
@@ -244,10 +244,10 @@ class Configuration:
             # so the movie i menu never draws.  The body
             # keeps CPU3 unless ZF_LI_CPU3=1 asks for the stand-in.
             machine.append('cpu3-entry=0xa07800000')
-        if 'nand' in self.inputs:
-            if materialize:
-                shutil.copyfile(self.inputs['nand'], run / 'nand-working.img')
-            machine.append('nand=' + str(run / 'nand-working.img'))
+        # A fresh per-run copy keeps the validated local NAND image immutable.
+        if materialize:
+            shutil.copyfile(self.inputs['nand'], run / 'nand-working.img')
+        machine.append('nand=' + str(run / 'nand-working.img'))
         extra = {}
         for option in options:
             if '=' not in option or any(char in option for char in ',\n\r'):

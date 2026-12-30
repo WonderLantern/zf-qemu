@@ -49,7 +49,7 @@ Copy `config.example.json` to a local configuration outside the public source tr
 python3 -m zf_qemu verify --config /path/to/local-config.json
 ```
 
-The four fixed firmware components, including LI, and a local `snor_user` image are required. An initialized local `nand` template is optional. Neither local image is pinned to an individual file's size or SHA256. Firmware mismatches stop startup with an error; the launcher does not patch, decrypt or repair inputs. Fresh, empty FAT32 cards and a synthetic 6048 × 4032 RGGB test frame are generated locally.
+The four fixed firmware components, including LI, and local `snor_user` and `nand` images are required. Neither local image is pinned to an individual file's size or SHA256. Firmware mismatches stop startup with an error; the launcher does not patch, decrypt or repair inputs. Fresh, empty FAT32 cards and a synthetic 6048 × 4032 RGGB test frame are generated locally.
 
 ## Run
 

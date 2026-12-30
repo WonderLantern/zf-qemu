@@ -4,6 +4,7 @@
     "eg": "/path/to/inputs/eg",
     "loader": "/path/to/inputs/loader",
     "snor_user": "/path/to/inputs/snor-user",
+    "nand": "/path/to/inputs/nand",
     "li": "/path/to/inputs/li",
     "mcu": "/path/to/inputs/ex"
   },
