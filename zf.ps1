@@ -14,7 +14,7 @@
       plan     validate inputs, print the launch command + manifest; no VM started
       run      QEMU only (python3 -m zf_qemu run); Ctrl+C stops the VM
       web      QEMU + WebUI (python3 -m zf_qemu web); open http://127.0.0.1:<port>/
-      demo     offline WebUI demo: synthetic frames, no firmware, QEMU or card files
+      demo     offline WebUI demo: synthetic frames and synthetic DCIM capture (no firmware or QEMU)
       help     this text
 
 .EXAMPLE
@@ -57,7 +57,7 @@ Nikon Zf C3.01 QEMU Windows wrapper (Windows -> WSL)
   .\zf.ps1 plan    [-Config PATH] [-Qemu P]  validate inputs, print the launch plan only
   .\zf.ps1 run     [-Config PATH] [-Qemu P]  QEMU only; Ctrl+C stops the VM
   .\zf.ps1 web     [-Config PATH] [-Port N]  QEMU + WebUI on http://127.0.0.1:<port>/
-  .\zf.ps1 demo    [-Port N]                 offline WebUI demo (no firmware, QEMU or cards)
+  .\zf.ps1 demo    [-Port N]                 offline WebUI demo (synthetic frames and DCIM capture; no firmware/QEMU)
   .\zf.ps1 help                              this text
 
   -Config PATH   local JSON configuration (default: ZF_QEMU_CONFIG, then
