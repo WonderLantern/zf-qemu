@@ -298,6 +298,19 @@ class RequestBoundaryTests(HandlerBase):
         self.assertIn('键盘（运行中）', html)
         self.assertEqual(html.count("api('/api/input'"), 1)
 
+    def test_gui_html_dcim_preview_marks_inline_requests(self):
+        html = (Path(gui_server.__file__).with_name('gui.html')).read_text(encoding='utf-8')
+        self.assertIn('id="sd-preview"', html)
+        self.assertIn('const showSdPreview=(url,kind,name)=>', html)
+        self.assertIn("base+'&inline=1'", html)
+        self.assertIn("kind==='image'", html)
+        self.assertIn("[.](mp4|mov)$", html)
+        self.assertIn("const video=document.createElement('video')", html)
+        self.assertIn('video.controls=true', html)
+        self.assertIn("p.textContent='预览'", html)
+        server_source = (Path(gui_server.__file__).parent / 'gui_server.py').read_text(encoding='utf-8')
+        self.assertIn("inline = (query.get('inline') or ['0'])[0].lower() in ('1', 'true', 'yes')", server_source)
+
 
 class SessionHardeningTests(unittest.TestCase):
     def test_stale_flag_tracks_cache_age_and_process_state(self):

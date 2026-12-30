@@ -1040,7 +1040,8 @@ class Handler(BaseHTTPRequestHandler):
             content_type = {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'mov': 'video/quicktime',
                             'mp4': 'video/mp4', 'hif': 'image/heif', 'heic': 'image/heif'}.get(
                                 extension, 'application/octet-stream')
-            self._send_bytes(content_type, data, name)
+            inline = (query.get('inline') or ['0'])[0].lower() in ('1', 'true', 'yes')
+            self._send_bytes(content_type, data, None if inline else name)
             return
         self.send_error(404)
 

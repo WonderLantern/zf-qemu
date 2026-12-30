@@ -223,6 +223,11 @@ class HandlerExtraTests(unittest.TestCase):
                     self.assertEqual(payload['files'][0]['path'], 'DCIM/DSC_0001.JPG')
                 with urlopen(base + '/api/sd/file/DCIM/DSC_0001.JPG?target=sd') as response:
                     self.assertEqual(response.headers['Content-Type'], 'image/jpeg')
+                    self.assertIn('attachment', response.headers.get('Content-Disposition', ''))
+                    self.assertEqual(response.read(), b'abc')
+                with urlopen(base + '/api/sd/file/DCIM/DSC_0001.JPG?target=sd&inline=1') as response:
+                    self.assertEqual(response.headers['Content-Type'], 'image/jpeg')
+                    self.assertNotIn('Content-Disposition', response.headers)
                     self.assertEqual(response.read(), b'abc')
                 request = Request(base + '/api/vm/pause', data=b'', method='POST',
                                   headers={'X-Zf-Token': 'test-token'})
