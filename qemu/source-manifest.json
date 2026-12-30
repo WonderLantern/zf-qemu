@@ -339,6 +339,9 @@
     "hw/sd/sdhci-pci.c": {
       "upstream_sha256": "d80b778c11ff3ce03e4f2b80ac7c33fa0883292dce632162d9afd0fa2d701f77"
     },
+    "hw/sd/sdhci.c": {
+      "upstream_sha256": "2851216bcb51c6291142cf1e4cbfb5eb9b91e7187eda3bb0cc3a285bc132bfc6"
+    },
     "hw/timer/stm32f2xx_timer.c": {
       "upstream_sha256": "622413aa81ea76a0c1ae99edcdb7993b5c7c962fefc6ab761d83823d71077cb6"
     },
@@ -347,6 +350,9 @@
     },
     "include/hw/sd/nikon-sdio-wifi.h": {
       "upstream_sha256": null
+    },
+    "include/hw/sd/sdhci.h": {
+      "upstream_sha256": "c3721c8ddcebd92f10e7d1b47b6c1ecd5db8aa23c79da76e77a4870d1d3e6f13"
     },
     "include/hw/timer/stm32f2xx_timer.h": {
       "upstream_sha256": "dbeec8f54232b7c5014466912252c449323018b5a98951750d8d1ca48dc5f411"

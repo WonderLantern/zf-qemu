@@ -151,6 +151,8 @@ static void z63_wlsd_init(Object *owner, MemoryRegion *sysmem,
     DeviceState *card = qdev_new(TYPE_NIKON_SDIO_WIFI);
     qdev_realize_and_unref(card, qdev_get_child_bus(sd, "sd-bus"),
                            &error_fatal);
+    qdev_connect_gpio_out(card, 0,
+                          qdev_get_gpio_in_named(sd, "card-int", 0));
     sdbus_set_inserted(&SYSBUS_SDHCI(sd)->sdbus, true);
     z63_regwindow_init(owner, sysmem, vendor, "WLSD-VENDOR",
                        Z63_WLSD_BASE + Z63_WLSD_STD, Z63_WLSD_VENDOR,

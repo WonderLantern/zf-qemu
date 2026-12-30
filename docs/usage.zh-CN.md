@@ -39,3 +39,13 @@ EVF 接近感应选择器下方可设置模拟镜头的光圈和焦距。光圈�
 后续修改直接在本仓库创建分支或 worktree，例如 `git worktree add -b codex/my-change ../zf-qemu-my-change main`。修改 `qemu/` 下实际源码并重新构建，不再运行旧研究目录中的补丁脚本。
 
 模拟器仍不完整。合成电池、镜头与传感器只提供功能模型；视频录制、完整 Linux 启动和实机等价性不作为发布承诺。详见 `verification-status.md`。
+
+## WiFi SDIO 验证（Linux 客体内）
+
+WLSD SDIO 卡模型提供 BCM43455 的 SDIO/背板/F2 控制面应答（模型侧 dongle 仿真，不是固件执行）。在 Linux 客体内加载 `sdhci-nikon.ko` 后：
+
+1. `insmod /lib/modules/$(uname -r)/kernel/drivers/mmc/host/sdhci-nikon.ko`：brcmfmac 绑定并打印 `Firmware: BCM4345/6 ... zfqemu`，注册 `wlan0`，MAC 为合成的 `02:00:00:00:00:01`。
+2. 查看与拉起：`ls /sys/class/net`、`cat /sys/class/net/wlan0/address`、`iw dev`（channel 1 / 2412 MHz / 20 MHz、txpower 20.00 dBm）、`ip link set wlan0 up`、`iw list`（Band 1/2 与合成频道表）。
+3. 边界：`iw dev wlan0 scan` 在 `escan` iovar 处返回错误；扫描、关联、固件事件与 802.11 数据通路未建模，下载的固件未执行；未关联时 `ip link show wlan0` 为 `NO-CARRIER`。
+
+模型的可观测计数通过 QEMU QOM 只读属性 `sdio-stats` 读取（QMP `qom-get` 查询 `nikon-sdio-wifi` 对象的 `sdio-stats`，含 `ctl_ok/ctl_err/ctl_tail`、`clm_chunks/clm_bytes`、`f2_tx_frames/f2_rx_frames`、`irq_asserts` 等）。
