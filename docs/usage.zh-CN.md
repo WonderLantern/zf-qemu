@@ -38,7 +38,7 @@ EVF 接近感应选择器下方可设置模拟镜头的光圈和焦距。光圈�
 
 后续修改直接在本仓库创建分支或 worktree，例如 `git worktree add -b codex/my-change ../zf-qemu-my-change main`。修改 `qemu/` 下实际源码并重新构建，不再运行旧研究目录中的补丁脚本。
 
-模拟器仍不完整。合成电池、镜头与传感器只提供功能模型；视频录制、完整 Linux 启动和实机等价性不作为发布承诺。RAW 流水线 supplier 准入沿用固件的打包字段格式（固定值 0x2 或特性掩码 bit1 / 字内 bit9 置位，覆盖 0x200/0x202 配置字与录制启动时的 0xA02；预览/停止转换段的 0x3802/0x3801 掩码为 0x38，不被该判据接纳），不再用固定白名单；视频 DMA 回放由此可走到 picture 事件、record-event88 回调与 producer 状态 06，但端到端录制仍未验证。详见 `verification-status.md`。
+模拟器仍不完整。合成电池、镜头与传感器只提供功能模型；视频录制、完整 Linux 启动和实机等价性不作为发布承诺。RAW 流水线 supplier 准入沿用固件的打包字段格式（固定值 0x2 或特性掩码 bit1 / 字内 bit9 置位，覆盖 0x200/0x202 配置字与录制启动时的 0xA02；预览/停止转换段的 0x3802/0x3801 掩码为 0x38，不被该判据接纳），不再用固定白名单；视频 DMA 回放由此可走到 picture 事件、record-event88 回调与 producer 状态 06，但端到端录制仍未验证。静拍方面，FINE 回放在关闭镜头模型（`lens=off`）时可走完合成 JPEG；启用模拟镜头时当前模型会停在 JPEG 之前的静拍准备/复位路径，带镜头静拍仍未验证。详见 `verification-status.md`。
 
 ## WiFi SDIO 验证（Linux 客体内）
 
