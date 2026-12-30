@@ -12,7 +12,7 @@ Windows 下也可以用仓库根的 `zf.ps1` 经 WSL 执行同样的命令：`.\
 
 `inputs.snor_user` 填自己的 Zf 导出的 SNOR_USER 用户区原始镜像，不填 EG、整包固件或未经提取的整片 Flash dump。`inputs.nand` 填兼容模型的模拟 NAND 镜像模板，不填 LI 文件。两类本地镜像均为必填项，保存在本机，具体格式和配置示例见 `inputs.md`。
 
-命令行和网页共用启动实现，均明确加载 LI，默认没有会话时限。QEMU 以独立进程组启动（`start_new_session=True`），停止/重启只对本次启动的进程组发信号（先 QMP quit，再 SIGTERM，超时 SIGKILL），不会搜索或终止其他 QEMU 进程。网页只监听 localhost，并校验 Host/Origin 必须为同端口回环地址；每次启动生成会话 token，页面内所有 POST 自动携带 `X-Zf-Token`，缺头或跨站请求返回 403。画面缓存超过 5 秒未更新时状态显示“画面停更”。读取/导出卡片期间持有 state_dir 会话锁，另一会话占用同一 state_dir 时直接报错。设备状态里的“拍图 D980 / JPEG 引擎 / 152C 请求”来自模型只读属性 `/machine/z9lab`，仅当模型提供时出现。两张空白 FAT32 模拟卡自动生成，上传文件、列出/下载 DCIM 画面或导出 ZIP 前都须停止虚拟机。自定义图片作为传感器输入，不覆盖 LCD/EVF 输出；修改输入后会重启正在运行的虚拟机。
+命令行和网页共用启动实现，均明确加载 LI，默认没有会话时限。QEMU 以独立进程组启动（`start_new_session=True`），停止/重启只对本次启动的进程组发信号（先 QMP quit，再 SIGTERM，超时 SIGKILL），不会搜索或终止其他 QEMU 进程。启动过程中点击“停止”或关闭 WebUI 服务（Ctrl+C / `SIGTERM` / `SIGBREAK`）会立即取消启动循环并结束本次拉起的 QEMU 进程，不再等 90 秒就绪超时。网页只监听 localhost，并校验 Host/Origin 必须为同端口回环地址；每次启动生成会话 token，页面内所有 POST 自动携带 `X-Zf-Token`，缺头或跨站请求返回 403。画面缓存超过 5 秒未更新时状态显示“画面停更”。读取/导出卡片期间持有 state_dir 会话锁，另一会话占用同一 state_dir 时直接报错。设备状态里的“拍图 D980 / JPEG 引擎 / 152C 请求”来自模型只读属性 `/machine/z9lab`，仅当模型提供时出现。两张空白 FAT32 模拟卡自动生成，上传文件、列出/下载 DCIM 画面或导出 ZIP 前都须停止虚拟机。自定义图片作为传感器输入，不覆盖 LCD/EVF 输出；修改输入后会重启正在运行的虚拟机。
 
 点击或按住拖动后屏画面会向机内触摸面板注入触摸：坐标按 1024×682 屏幕映射（原点左上），按下即发送 `x:y`，拖动约每 50 ms 更新，松开/取消发送抬起。前端通过 `POST /api/control {"kind":"touch","value":"x:y"}` 写入 `/machine` 的 `touch` 属性（`x:y+x:y` 表示双指，`up` 或空串抬起）；触摸仅在机内触摸控制器已使能（扫描中）时生效。
 

@@ -78,7 +78,7 @@ Optional read-only execution tracing lives in a separate opt-in QEMU plugin ([pl
 
 A CLI session can replay a JSON input plan after QMP is ready: `python3 -m zf_qemu run --config /path/to/local-config.json --replay plan.json`. The plan is a non-empty JSON array (at most 1000 actions) of objects with exactly `after` (non-decreasing host monotonic seconds relative to replay start, 0–3000), `kind` (`key` or `control`) and `value`; keys match the WebUI keys, and control objects support `mode`, `eye`, `dial`, `retro` and `touch`. Invalid plans fail before QEMU starts, `--check-only` adds a replay summary, and each executed action is appended to `replay.jsonl` in the run directory. This is host-time scheduling, not guest virtual time; see [docs/usage.zh-CN.md](docs/usage.zh-CN.md) for an example.
 
-QEMU is started in its own process group; stop and restart signal only the group of the process this session launched, never other QEMU processes.
+QEMU is started in its own process group; stop and restart signal only the group of the process this session launched, never other QEMU processes. Stopping the WebUI (`Ctrl+C`, `SIGTERM`/`SIGBREAK`) or pressing Stop while a session is starting cancels the startup loop and reaps that QEMU process instead of waiting for the 90 s readiness timeout.
 
 The shared profile deliberately uses functional sensor/ISP models and synthetic battery/lens behavior. It does not establish physical-camera fidelity, optical quality, full Linux startup or working video recording. Read [verification limits](docs/verification-status.md) before interpreting results.
 

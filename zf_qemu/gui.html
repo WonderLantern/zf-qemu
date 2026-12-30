@@ -101,7 +101,7 @@
   const renderLifecycle=p=>{
     const label=sessionStatus(p),meta=$('meta');meta.textContent=operationError?'操作失败：'+operationError:label;
     meta.classList.toggle('error',!!p.error||!!operationError||!!p.stale);meta.title=operationError||p.error||p.run||'';document.body.classList.toggle('stale',!!p.stale);
-    const running=label==='运行中',paused=label==='已暂停',busy=['启动中','停止中','重启中'].includes(label);$('start').disabled=!!pendingLifecycle||running||paused||busy;$('stop').disabled=!!pendingLifecycle||['未启动','已停止','启动失败','已关机'].includes(label);$('vm-pause').disabled=!!pendingLifecycle||!running;$('vm-resume').disabled=!!pendingLifecycle||!paused;$('vm-restart').disabled=!!pendingLifecycle||busy||label==='未启动';
+    const running=label==='运行中',paused=label==='已暂停',starting=label==='启动中',busy=['启动中','停止中','重启中'].includes(label);$('start').disabled=!!pendingLifecycle||running||paused||busy;$('stop').disabled=(!!pendingLifecycle&&!starting)||['未启动','已停止','启动失败','已关机'].includes(label);$('vm-pause').disabled=!!pendingLifecycle||!running;$('vm-resume').disabled=!!pendingLifecycle||!paused;$('vm-restart').disabled=!!pendingLifecycle||busy||label==='未启动';
   };
   const renderImage=(id,payload)=>{const image=$(id);if(payload){const src='data:image/png;base64,'+payload;if(image.getAttribute('src')!==src)image.src=src}else image.removeAttribute('src')};
   const lcd=$('lcd'),touchBadge=$('touch-badge'),rearScreen=lcd?lcd.closest('.rear-screen'):null;
@@ -145,7 +145,7 @@
     finally{refreshing=false;if(refreshAgain){refreshAgain=false;refresh()}}
   };
   const changeLifecycle=async action=>{
-    if(pendingLifecycle)return;pendingLifecycle=action==='start'?'启动中':'停止中';operationError='';renderLifecycle(lastPayload);
+    if(pendingLifecycle&&!(action==='stop'&&pendingLifecycle==='启动中'))return;pendingLifecycle=action==='start'?'启动中':'停止中';operationError='';renderLifecycle(lastPayload);
     try{const result=await api('/api/'+action);lastPayload={...lastPayload,status:result.status,state:{},lcd:null,evf:null};render(lastPayload)}catch(error){operationError=String(error);showError(error)}
     finally{pendingLifecycle=null;renderLifecycle(lastPayload);await refresh()}
   };

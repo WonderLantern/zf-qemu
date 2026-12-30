@@ -133,6 +133,7 @@ class Session:
         self.run = None
         self.capture_thread = None
         self.stop_capture = threading.Event()
+        self.stop_requested = threading.Event()
         self.properties = set()
         self.last_state_read = 0.0
         self.cache = {'status': 'not-started', 'lcd': None, 'evf': None, 'toplcd': None,
@@ -220,6 +221,10 @@ class Session:
         self.lifecycle = "starting"
         self.start_error = None
         with self.lock:
+            if self.stop_requested.is_set():
+                self.lifecycle = 'stopped'
+                return {'run': str(self.run) if self.run else None, 'status': 'stopped',
+                        'cancelled': True}
             if self.proc and self.proc.poll() is None:
                 try:
                     status = self.qmp('query-status')
@@ -245,44 +250,77 @@ class Session:
             self.log_path = self.run / 'qemu.log'
             deadline = time.monotonic() + 90
             last_error = None
-            while time.monotonic() < deadline:
-                if self.proc.poll() is not None:
-                    detail = self._startup_log()
-                    raise RuntimeError(f'WSL/QEMU exited with code {self.proc.returncode}: {detail or "no startup output"}')
-                try:
-                    status = self.qmp('query-status')
-                    if status.get('running'):
-                        self.qmp('qom-set', {'path': '/machine', 'property': 'zf-lens-settings',
-                                             'value': lens.qom_value(self.lens_settings)})
-                        if self.mode != 'photo':
-                            # Throw the lever as soon as the display slot is
-                            # armed (see _apply_mode_lever).  That window is
-                            # the only one that works: before the slot is armed
-                            # the movie pipeline never starts (13 s per frame),
-                            # and once the live-view plane is streaming the body
-                            # parks the OSD layer -- it writes ROIEN
-                            # (+0x2640) = 0 and never re-arms it, which is the
-                            # "movie mode has no i menu" symptom (see
-                            # _switch_mode).
-                            threading.Thread(target=self._apply_mode_lever,
-                                             args=(launched + MODE_LEVER_DELAY,),
-                                             daemon=True).start()
-                        for level in ('1', '0'):
-                            self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-pins', 'value': 'C5=' + level})
-                            if level == '1': time.sleep(3)
-                        self.properties = {x['name'] for x in (self.qmp('qom-list', {'path': '/machine'}) or [])}
-                        self.stop_capture.clear()
-                        self.last_state_read = 0
-                        self.capture_thread = threading.Thread(target=self._capture_loop, daemon=True)
-                        self.capture_thread.start()
-                        self.lifecycle = 'running'
-                        return {'run': str(self.run), 'status': 'running', 'qmp': 'ready'}
-                except Exception as exc:
-                    last_error = exc
-                time.sleep(.2)
-            terminate_process(self.proc)
-            detail = self._startup_log()
-            raise TimeoutError(f'QMP did not become ready: {last_error!r}; {detail or "no startup output"}')
+            lever_started = False
+
+            def cancel_start():
+                if not self.stop_requested.is_set():
+                    return None
+                if self.proc and self.proc.poll() is None:
+                    terminate_process(self.proc)
+                self.lifecycle = 'stopped'
+                return {'run': str(self.run), 'status': 'stopped', 'cancelled': True}
+
+            try:
+                while time.monotonic() < deadline:
+                    cancelled = cancel_start()
+                    if cancelled:
+                        return cancelled
+                    if self.proc.poll() is not None:
+                        detail = self._startup_log()
+                        raise RuntimeError(f'WSL/QEMU exited with code {self.proc.returncode}: {detail or "no startup output"}')
+                    try:
+                        status = self.qmp('query-status')
+                        if status.get('running'):
+                            cancelled = cancel_start()
+                            if cancelled:
+                                return cancelled
+                            self.qmp('qom-set', {'path': '/machine', 'property': 'zf-lens-settings',
+                                                 'value': lens.qom_value(self.lens_settings)})
+                            if self.mode != 'photo' and not lever_started:
+                                # Throw the lever as soon as the display slot is
+                                # armed (see _apply_mode_lever).  That window is
+                                # the only one that works: before the slot is armed
+                                # the movie pipeline never starts (13 s per frame),
+                                # and once the live-view plane is streaming the body
+                                # parks the OSD layer -- it writes ROIEN
+                                # (+0x2640) = 0 and never re-arms it, which is the
+                                # "movie mode has no i menu" symptom (see
+                                # _switch_mode).
+                                lever_started = True
+                                threading.Thread(target=self._apply_mode_lever,
+                                                 args=(launched + MODE_LEVER_DELAY,),
+                                                 daemon=True).start()
+                            for level in ('1', '0'):
+                                self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-pins', 'value': 'C5=' + level})
+                                if level == '1' and self.stop_requested.wait(3):
+                                    cancelled = cancel_start()
+                                    return cancelled
+                            cancelled = cancel_start()
+                            if cancelled:
+                                return cancelled
+                            self.properties = {x['name'] for x in (self.qmp('qom-list', {'path': '/machine'}) or [])}
+                            self.stop_capture.clear()
+                            self.last_state_read = 0
+                            self.capture_thread = threading.Thread(target=self._capture_loop, daemon=True)
+                            self.capture_thread.start()
+                            self.lifecycle = 'running'
+                            return {'run': str(self.run), 'status': 'running', 'qmp': 'ready'}
+                    except Exception as exc:
+                        last_error = exc
+                    if self.stop_requested.wait(.2):
+                        cancelled = cancel_start()
+                        return cancelled
+                cancelled = cancel_start()
+                if cancelled:
+                    return cancelled
+                terminate_process(self.proc)
+                detail = self._startup_log()
+                raise TimeoutError(f'QMP did not become ready: {last_error!r}; {detail or "no startup output"}')
+            except BaseException:
+                if self.proc and self.proc.poll() is None:
+                    terminate_process(self.proc)
+                    self.lifecycle = 'failed'
+                raise
 
     def upload(self, target, filename, payload):
         with self.lock:
@@ -341,19 +379,23 @@ class Session:
         return '\n'.join(x for x in chunks if x).strip() or '尚无运行日志'
 
     def stop(self):
+        self.stop_requested.set()
         self.lifecycle = "stopping"
         with self.lock:
-            self.stop_capture.set()
-            if self.proc and self.proc.poll() is None:
-                terminate_process(self.proc, lambda: self.qmp('quit'))
-            self.cache = {'status': 'stopped', 'state': {}, 'lcd': None, 'evf': None,
-                          'native_lcd': None, 'native_evf': None, 'test_input': False,
-                          'toplcd': None, 'updated': time.time(), 'frame_version': 0}
-            self.lifecycle = "stopped"
-            self.start_error = None
-            self.fn_held = False
-            self.fn_locked = False
-            self.paused = False
+            try:
+                self.stop_capture.set()
+                if self.proc and self.proc.poll() is None:
+                    terminate_process(self.proc, lambda: self.qmp('quit'))
+                self.cache = {'status': 'stopped', 'state': {}, 'lcd': None, 'evf': None,
+                              'native_lcd': None, 'native_evf': None, 'test_input': False,
+                              'toplcd': None, 'updated': time.time(), 'frame_version': 0}
+                self.lifecycle = "stopped"
+                self.start_error = None
+                self.fn_held = False
+                self.fn_locked = False
+                self.paused = False
+            finally:
+                self.stop_requested.clear()
         if self.capture_thread and self.capture_thread is not threading.current_thread():
             self.capture_thread.join(5)
 
@@ -469,6 +511,8 @@ class Session:
         never appears.  `deadline` is only a safety cap.
         """
         while time.monotonic() < deadline:
+            if self.stop_requested.is_set() or not (self.proc and self.proc.poll() is None):
+                return
             if self._slot_armed():
                 # A few slot composites have to happen first: throwing the
                 # lever on the very same log line as "first frame" parks the
@@ -477,7 +521,7 @@ class Session:
                 break
             time.sleep(.05)
         with self.lock:
-            if not (self.proc and self.proc.poll() is None):
+            if self.stop_requested.is_set() or not (self.proc and self.proc.poll() is None):
                 return
             try:
                 self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-mode-lever',
@@ -1312,12 +1356,21 @@ def serve(port=8766, dry_run=False):
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     def stop(*_):
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, stop)
+    previous_handlers = {}
+    for sig_name in ('SIGTERM', 'SIGBREAK'):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            previous_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, stop)
     print(f'Zf QEMU GUI: http://127.0.0.1:{port}' + (' (dry-run)' if dry_run else ''), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        S.stop()
-        server.server_close()
+        try:
+            S.stop()
+        finally:
+            server.server_close()
+            for sig, previous in previous_handlers.items():
+                signal.signal(sig, previous)

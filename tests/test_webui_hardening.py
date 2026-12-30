@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import tempfile
 import threading
@@ -312,6 +313,12 @@ class RequestBoundaryTests(HandlerBase):
         self.assertIn("p.textContent='预览'", html)
         server_source = (Path(gui_server.__file__).parent / 'gui_server.py').read_text(encoding='utf-8')
         self.assertIn("inline = (query.get('inline') or ['0'])[0].lower() in ('1', 'true', 'yes')", server_source)
+    def test_gui_html_allows_stopping_during_startup(self):
+        html = (Path(gui_server.__file__).with_name('gui.html')).read_text(encoding='utf-8')
+        self.assertIn("starting=label==='启动中'", html)
+        self.assertIn("$('stop').disabled=(!!pendingLifecycle&&!starting)||", html)
+        self.assertIn("if(pendingLifecycle&&!(action==='stop'&&pendingLifecycle==='启动中'))return;", html)
+
 
 
 class SessionHardeningTests(unittest.TestCase):
@@ -404,6 +411,69 @@ class SessionHardeningTests(unittest.TestCase):
                 session = gui_server.Session()
             session.qmp = Mock(side_effect=RuntimeError('no child'))
             self.assertIn('error', session._read_z9lab())
+
+    def test_stop_during_startup_cancels_and_reaps_qemu(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = root / 'run'
+            run.mkdir()
+            proc = Mock()
+            proc.poll.return_value = None
+            launch = Mock(return_value=(run, proc))
+            config = types.SimpleNamespace(launch=launch, ensure_media=lambda: None,
+                                           state_dir=root, media_dir=root,
+                                           qemu_img=Path('/bin/true'),
+                                           idle_guard=idle_guard_stub)
+            results = {}
+
+            def reap(*_args):
+                proc.poll.return_value = 0
+
+            with patch.object(gui_server, 'CONFIG', config), \
+                    patch.object(gui_server, 'terminate_process', side_effect=reap) as terminate:
+                session = gui_server.Session()
+                session._ensure_media = lambda: None
+                session.qmp = Mock(side_effect=RuntimeError('not ready'))
+                worker = threading.Thread(
+                    target=lambda: results.setdefault('start', session.start()), daemon=True)
+                worker.start()
+                deadline = time.monotonic() + 3
+                while session.proc is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertIs(session.proc, proc)
+                time.sleep(.05)
+                began = time.monotonic()
+                session.stop()
+                worker.join(2)
+                elapsed = time.monotonic() - began
+            self.assertFalse(worker.is_alive())
+            self.assertTrue(results['start']['cancelled'])
+            self.assertEqual(results['start']['status'], 'stopped')
+            self.assertEqual(session.lifecycle, 'stopped')
+            self.assertLess(elapsed, 1.5)
+            self.assertEqual(terminate.call_count, 1)
+            self.assertFalse(session.stop_requested.is_set())
+            session.proc = None
+            launch.side_effect = RuntimeError('launch failed')
+            with patch.object(gui_server, 'CONFIG', config), \
+                    patch.object(gui_server, 'terminate_process'):
+                with self.assertRaisesRegex(RuntimeError, 'launch failed'):
+                    session.start()
+
+    def test_serve_restores_signal_handlers_after_shutdown(self):
+        previous = {sig: signal.getsignal(sig)
+                    for sig in (signal.SIGTERM, getattr(signal, 'SIGBREAK', None))
+                    if sig is not None}
+        fake_server = Mock()
+        fake_server.serve_forever.side_effect = KeyboardInterrupt
+        with patch.object(gui_server, 'ThreadingHTTPServer', return_value=fake_server) as server_cls, \
+                patch.object(gui_server, 'configure_demo'), \
+                patch.object(gui_server, 'S', gui_server.DemoSession()):
+            gui_server.serve(8766, dry_run=True)
+        for sig, handler in previous.items():
+            self.assertEqual(signal.getsignal(sig), handler)
+        server_cls.assert_called_once_with(('127.0.0.1', 8766), gui_server.Handler)
+        fake_server.server_close.assert_called_once()
 
     def test_plan_is_side_effect_free(self):
         with tempfile.TemporaryDirectory() as directory:
