@@ -1244,7 +1244,8 @@ class DemoSession:
         if target not in {'sd', 'microsd'}:
             raise ValueError('target must be sd or microsd')
         return {'target': target, 'image': '(dry-run)', 'synthetic': True,
-                'files': [{'path': self.CAPTURE_PATH, 'size': len(self.capture_jpeg)}]}
+                'files': [{'path': self.CAPTURE_PATH, 'size': len(self.capture_jpeg),
+                           'kind': 'jpg', 'paired': False}]}
 
     def card_download(self, target, relative):
         if target not in {'sd', 'microsd'}:

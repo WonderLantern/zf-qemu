@@ -268,8 +268,9 @@ def open_image(image, qemu_img="qemu-img"):
 def list_captures(image, qemu_img="qemu-img"):
     with open_image(image, qemu_img) as stream:
         volume = Fat32(stream)
-        return [{"path": path.as_posix(), "size": entry.size}
+        rows = [{"path": path.as_posix(), "size": entry.size, "kind": file_kind(path)}
                 for path, entry in sorted(volume.captures())]
+    return classify_captures(rows)
 
 
 def read_capture(image, relative, qemu_img="qemu-img"):
@@ -299,6 +300,20 @@ def file_kind(name):
     suffix = PurePosixPath(str(name)).suffix.lower()
     return {".jpg": "jpg", ".jpeg": "jpg", ".nef": "nef", ".mov": "mov",
             ".mp4": "mp4", ".hif": "hif", ".heic": "heic"}.get(suffix, "other")
+
+
+def classify_captures(rows):
+    """Add kind and JPEG/NEF pairing flags without changing the input rows."""
+    rows = [dict(row) for row in rows]
+    for row in rows:
+        row.setdefault("kind", file_kind(row["path"]))
+    stems = {}
+    for row in rows:
+        stems.setdefault(row["path"].rsplit(".", 1)[0].casefold(), set()).add(row["kind"])
+    for row in rows:
+        pair = {"jpg", "nef"} <= stems[row["path"].rsplit(".", 1)[0].casefold()]
+        row["paired"] = bool(row["kind"] in ("jpg", "nef") and pair)
+    return rows
 
 
 def export(image, output=None, qemu_img="qemu-img"):
@@ -331,12 +346,7 @@ def export(image, output=None, qemu_img="qemu-img"):
                 raise ValueError("card file size mismatch")
             files.append({"path": path.as_posix(), "size": entry.size,
                           "sha256": digest.hexdigest(), "kind": file_kind(path)})
-    stems = {}
-    for row in files:
-        stems.setdefault(row["path"].rsplit(".", 1)[0].casefold(), set()).add(row["kind"])
-    for row in files:
-        pair = {"jpg", "nef"} <= stems[row["path"].rsplit(".", 1)[0].casefold()]
-        row["paired"] = bool(row["kind"] in ("jpg", "nef") and pair)
+    files = classify_captures(files)
     return {"files": files,
             "jpg_count": sum(row["kind"] == "jpg" for row in files),
             "nef_count": sum(row["kind"] == "nef" for row in files),

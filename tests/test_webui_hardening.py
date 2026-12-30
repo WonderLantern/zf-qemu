@@ -311,6 +311,10 @@ class RequestBoundaryTests(HandlerBase):
         self.assertIn("const video=document.createElement('video')", html)
         self.assertIn('video.controls=true', html)
         self.assertIn("p.textContent='预览'", html)
+        self.assertIn('sdKindLabel', html)
+        self.assertIn("meta.className='sd-meta'", html)
+        self.assertIn('RAW+JPEG 配对', html)
+        self.assertIn('.sd-meta{', html)
         server_source = (Path(gui_server.__file__).parent / 'gui_server.py').read_text(encoding='utf-8')
         self.assertIn("inline = (query.get('inline') or ['0'])[0].lower() in ('1', 'true', 'yes')", server_source)
     def test_gui_html_allows_stopping_during_startup(self):
@@ -525,6 +529,8 @@ class DemoSessionTests(unittest.TestCase):
             self.assertEqual(len(listing['files']), 1)
             capture = listing['files'][0]
             self.assertEqual(capture['path'], 'DCIM/DSC_0001.JPG')
+            self.assertEqual(capture['kind'], 'jpg')
+            self.assertFalse(capture['paired'])
             name, data = demo.card_download('sd', capture['path'])
             self.assertEqual(name, 'DSC_0001.JPG')
             self.assertEqual(len(data), capture['size'])
@@ -574,6 +580,8 @@ class DemoSessionTests(unittest.TestCase):
                 payload = json.loads(response.read())
             self.assertTrue(payload['synthetic'])
             self.assertEqual(payload['files'][0]['path'], 'DCIM/DSC_0001.JPG')
+            self.assertEqual(payload['files'][0]['kind'], 'jpg')
+            self.assertFalse(payload['files'][0]['paired'])
             with urlopen(base + '/api/sd/file/DCIM/DSC_0001.JPG?target=sd&inline=1') as response:
                 self.assertEqual(response.headers['Content-Type'], 'image/jpeg')
                 self.assertNotIn('Content-Disposition', response.headers)

@@ -99,6 +99,23 @@ class CardExportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unknown card file'):
                 sd_export.read_capture(card, 'DCIM/MISSING.JPG')
 
+    def test_fat32_list_reports_kind_and_pairing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            card = Path(directory) / 'sd.raw'
+            make_captures_card(card, [('DSC_0001.JPG', b'j'), ('DSC_0001.NEF', b'n'),
+                                       ('DSC_0002.MOV', b'm')])
+            rows = {row['path']: row for row in sd_export.list_captures(card)}
+            self.assertEqual(rows['DCIM/DSC_0001.JPG']['kind'], 'jpg')
+            self.assertEqual(rows['DCIM/DSC_0001.NEF']['kind'], 'nef')
+            self.assertTrue(rows['DCIM/DSC_0001.JPG']['paired'])
+            self.assertTrue(rows['DCIM/DSC_0001.NEF']['paired'])
+            self.assertEqual(rows['DCIM/DSC_0002.MOV']['kind'], 'mov')
+            self.assertFalse(rows['DCIM/DSC_0002.MOV']['paired'])
+            exported = {row['path']: (row['kind'], row['paired'])
+                        for row in sd_export.export(card)['files']}
+            self.assertEqual({path: (row['kind'], row['paired']) for path, row in rows.items()},
+                             exported)
+
 
 class SessionExtraTests(unittest.TestCase):
     def make_session(self, directory):

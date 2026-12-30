@@ -18,7 +18,7 @@ Windows 下也可以用仓库根的 `zf.ps1` 经 WSL 执行同样的命令：`.\
 
 会话运行中，页面支持相机键盘快捷键：方向键=导航、Enter=OK、Esc=左/返回、M=菜单、P=回放、I=信息、Delete=删除。焦点位于输入框、下拉框或文件选择等表单控件、按住 Ctrl/Alt/Meta、按键自动重复或会话未运行时忽略，不会抢走输入或误发按键。
 
-网页工具栏提供暂停、继续、重启，以及后屏/EVF 当前画面的 PNG 下载。“卡片导出（DCIM）”可列出模拟卡 DCIM 目录下的 JPG/NEF/MOV/MP4/HIF/HEIC 文件，单独下载或打包 ZIP；只读解析 FAT32，qcow2 覆盖层由本地 qemu-img 转成临时 raw 副本。单文件读取上限 512 MiB，ZIP 导出上限 2 GiB；manifest 含每文件 `kind`/`paired` 与分类计数，ZIP 内另附 `audit.json`。文件链接默认带附件头下载；JPG/PNG 与 MOV/MP4 另有“预览”按钮，在当前页面内按内联方式显示（`/api/sd/file/<路径>?...&inline=1` 去掉 `Content-Disposition`，不改变原有下载行为）；NEF 等 RAW 文件不在浏览器内解码。DCIM 导出代码适配自 Z50II-QEMU 的 `tools/sd_export.py`（GPL-2.0-or-later）。`--dry-run` 下卡片接口由一张带 `synthetic: true` 标记的合成 JPEG（`DCIM/DSC_0001.JPG`）提供，可在没有固件和卡片镜像时演示列表、预览与 ZIP 导出，不读取任何真实卡。
+网页工具栏提供暂停、继续、重启，以及后屏/EVF 当前画面的 PNG 下载。“卡片导出（DCIM）”可列出模拟卡 DCIM 目录下的 JPG/NEF/MOV/MP4/HIF/HEIC 文件（列表返回 `kind` 与 `paired`，页面显示类型与 RAW+JPEG 配对标记），单独下载或打包 ZIP；只读解析 FAT32，qcow2 覆盖层由本地 qemu-img 转成临时 raw 副本。单文件读取上限 512 MiB，ZIP 导出上限 2 GiB；manifest 含每文件 `kind`/`paired` 与分类计数，ZIP 内另附 `audit.json`。文件链接默认带附件头下载；JPG/PNG 与 MOV/MP4 另有“预览”按钮，在当前页面内按内联方式显示（`/api/sd/file/<路径>?...&inline=1` 去掉 `Content-Disposition`，不改变原有下载行为）；NEF 等 RAW 文件不在浏览器内解码。DCIM 导出代码适配自 Z50II-QEMU 的 `tools/sd_export.py`（GPL-2.0-or-later）。`--dry-run` 下卡片接口由一张带 `synthetic: true` 标记的合成 JPEG（`DCIM/DSC_0001.JPG`）提供，可在没有固件和卡片镜像时演示列表、预览与 ZIP 导出，不读取任何真实卡。
 
 EVF 接近感应选择器下方可设置模拟镜头的光圈和焦距。光圈提供 f/1、1.2、1.4、1.6、1.8、2、2.2、2.5、2.8、3.2、3.5、4、5、5.6、6.3、7.1、8、9、10、11、13、14、16；焦距支持 6–1200 mm 的任意整数。焦距输入完成、回车或离开输入框后保存，设置保存在本地 `state_dir/lens-settings.json`，刷新页面和重启会话后仍保持。停止期间也可设置。
 
