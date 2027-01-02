@@ -353,20 +353,45 @@ def verify(base_url, output, menu=False, timeout=120.0, frame_timeout=30.0,
             report['screenshots']['menu'] = 'menu.png'
             check('menu_changes_frame', True)
             attempts = 0
+            attempt_records = []
+            matched_body = None
+            matched_digest = None
             for attempt in range(1, 5):
                 attempts = attempt
                 _post(base, '/api/input', {'key': 'menu'}, token)
-                try:
-                    _wait(lambda: (_lcd_hash(base)[0] in references), menu_timeout, poll,
-                          'return to reference frame')
+                deadline = time.monotonic() + menu_timeout
+                seen = []
+                timed_out = True
+                while time.monotonic() < deadline:
+                    digest, body = _lcd_hash(base)
+                    if not seen or seen[-1] != digest:
+                        seen.append(digest)
+                    if digest in references:
+                        matched_body = body
+                        matched_digest = digest
+                        timed_out = False
+                        break
+                    time.sleep(poll)
+                attempt_records.append({'attempt': attempt, 'hashes': seen,
+                                        'last_hash': seen[-1] if seen else None,
+                                        'timed_out': timed_out,
+                                        'matched_hash': matched_digest if not timed_out else None})
+                report['menu_return_attempts'] = attempt_records
+                if not timed_out:
                     break
-                except TimeoutError:
-                    if attempt == 4:
-                        raise
-            returned, _headers = _get(base, '/api/frame?view=lcd')
-            (output / 'returned.png').write_bytes(returned)
+                if attempt == 4:
+                    raise TimeoutError('timed out waiting for return to reference frame')
+            (output / 'returned.png').write_bytes(matched_body)
+            returned_digest = hashlib.sha256(matched_body).hexdigest()
             report['screenshots']['returned'] = 'returned.png'
-            check('menu_returns_to_reference', True, f'{attempts} extra MENU press(es)')
+            timeouts = sum(1 for item in attempt_records if item['timed_out'])
+            detail = f'{attempts} extra MENU press(es)'
+            if timeouts:
+                detail += f' ({timeouts} timed out)'
+            check('menu_returns_to_reference', True, detail)
+            check('returned_frame_matches_reference',
+                  returned_digest == matched_digest and returned_digest in references,
+                  f'{returned_digest[:16]} matched {matched_digest[:16]}')
             final = _state(base)
             check('same_running_session',
                   state_label(final)[1] is True and final.get('session') == report['session'])

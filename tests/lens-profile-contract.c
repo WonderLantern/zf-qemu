@@ -19,6 +19,23 @@ int main(void)
     assert(block[21] == 80 && block[25] == 80 && block[26] == 80);
     assert(block[27] == 0 && block[28] == 0 && block[30] == 0);
     assert(block[0] == 0x5a && block[31] == 0x5a);
+    /* The built-in 0x2870 table must keep 50 mm current / 10-1000 mm range
+     * when no explicit custom profile is enabled. */
+    assert(zf_lens_focal_code(ZF_LENS_DEFAULT_FOCAL_MM) == ZF_LENS_DEFAULT_FOCAL_CODE);
+    assert(zf_lens_focal_code(ZF_LENS_DEFAULT_FOCAL_MIN_MM) == ZF_LENS_DEFAULT_FOCAL_MIN_CODE);
+    assert(zf_lens_focal_code(ZF_LENS_DEFAULT_FOCAL_MAX_MM) == ZF_LENS_DEFAULT_FOCAL_MAX_CODE);
+    {
+        ZfLensProfile disabled = { false, 50, 100 };
+        uint8_t reply[36], keep[36];
+        memset(reply, 0, sizeof(reply));
+        reply[0] = 0x55;
+        reply[1 + 20] = ZF_LENS_DEFAULT_FOCAL_CODE;
+        reply[1 + 24] = ZF_LENS_DEFAULT_FOCAL_MIN_CODE;
+        reply[1 + 25] = ZF_LENS_DEFAULT_FOCAL_MAX_CODE;
+        memcpy(keep, reply, sizeof(reply));
+        assert(!zf_lens_profile_reply(&disabled, 0x2870, reply + 1, 30));
+        assert(!memcmp(reply, keep, sizeof(reply)));
+    }
     assert(!zf_lens_profile_valid(5, 100));
     assert(!zf_lens_profile_valid(1201, 100));
     assert(!zf_lens_profile_valid(50, 110));

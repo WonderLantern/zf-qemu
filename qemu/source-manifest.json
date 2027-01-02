@@ -147,6 +147,9 @@
     "hw/arm/nikon-z63-regwindow.h": {
       "upstream_sha256": null
     },
+    "hw/arm/nikon-z63-scanout-format.h": {
+      "upstream_sha256": null
+    },
     "hw/arm/nikon-z63-scanout.h": {
       "upstream_sha256": null
     },

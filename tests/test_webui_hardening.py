@@ -272,10 +272,13 @@ class RequestBoundaryTests(HandlerBase):
         self.assertIn('let inputQueue=Promise.resolve();', html)
         self.assertIn('const enqueueInput=task=>', html)
         self.assertEqual(html.count("api('/api/input'"), 1)
-        self.assertIn("enqueueInput(()=>api('/api/input',{key}))", html)
+        self.assertIn("api('/api/input',phase?{key,phase}:{key})", html)
+        self.assertIn('const buttonHolds=new Set();', html)
+        self.assertIn("b.onpointerup=release;b.onpointercancel=release;b.onlostpointercapture=release", html)
         self.assertIn("enqueueInput(()=>api('/api/control',{kind:'touch',value}))", html)
         self.assertIn("enqueueInput(()=>api('/api/control',{kind:'fn',phase}))", html)
-        self.assertIn('const releaseInputs=()=>{stopHold();', html)
+        self.assertIn('const releaseInputs=()=>{for(const release of [...buttonHolds])release();', html)
+        self.assertIn("for(const key of keyboardDown.values())sendKey(key,'up');keyboardDown.clear();", html)
         self.assertIn("addEventListener('blur',releaseInputs)", html)
         self.assertNotIn('touchQueue', html)
 
@@ -283,22 +286,28 @@ class RequestBoundaryTests(HandlerBase):
         html = (Path(gui_server.__file__).with_name('gui.html')).read_text(encoding='utf-8')
         match = re.search(r"const shortcutKeys=\{([^}]*)\};", html)
         self.assertIsNotNone(match)
-        mapping = dict(re.findall(r"(\w+):'([a-z-]+)'", match.group(1)))
+        pairs = re.findall(r"(?:'([^']*)'|(\w+)):'([a-z-]+)'", match.group(1))
+        mapping = {(quoted or word): value for quoted, word, value in pairs}
         expected = {'ArrowUp': 'up', 'ArrowDown': 'down', 'ArrowLeft': 'left',
                     'ArrowRight': 'right', 'Enter': 'ok', 'Escape': 'left',
-                    'm': 'menu', 'M': 'menu', 'p': 'play', 'P': 'play',
-                    'i': 'i', 'I': 'i', 'Delete': 'delete'}
+                    'Backspace': 'delete', 'Delete': 'delete',
+                    'm': 'menu', 'p': 'play', 'i': 'i', 'h': 'half-shutter',
+                    ' ': 'shutter', 'd': 'disp', 'a': 'ae-af-lock', 'r': 'movie',
+                    '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', 'F1': 'fn'}
         self.assertEqual(mapping, expected)
         buttons = set(re.findall(r'data-key="([^"]+)"', html))
         self.assertLessEqual(set(mapping.values()), buttons)
         self.assertLessEqual(set(mapping.values()), gui_server.DemoSession.KEYS)
-        self.assertIn("document.addEventListener('keydown',e=>{const key=shortcutKeys[e.key];", html)
-        self.assertIn('e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey', html)
+        self.assertIn("const shortcutKey=e=>shortcutKeys[e.key.length===1?e.key.toLowerCase():e.key];", html)
+        self.assertIn('const keyboardDown=new Map();', html)
+        self.assertIn("document.addEventListener('keydown',e=>{const key=shortcutKey(e);", html)
+        self.assertIn("if(keyboardDown.has(e.code))return;e.preventDefault();keyboardDown.set(e.code,key);sendKey(key,'down')", html)
+        self.assertIn("document.addEventListener('keyup',e=>{const key=keyboardDown.get(e.code);if(!key)return;keyboardDown.delete(e.code);sendKey(key,'up')});", html)
+        self.assertIn('e.isComposing||e.ctrlKey||e.altKey||e.metaKey', html)
         self.assertIn("['INPUT','TEXTAREA','SELECT'].includes(tag)", html)
         self.assertIn('isContentEditable', html)
         self.assertIn("sessionStatus(lastPayload)!=='运行中'", html)
-        self.assertIn('e.preventDefault();sendKey(key)', html)
-        self.assertIn('键盘（运行中）', html)
+        self.assertIn('键盘（运行中，按住/松开）', html)
         self.assertEqual(html.count("api('/api/input'"), 1)
 
     def test_gui_html_dcim_preview_marks_inline_requests(self):
@@ -515,7 +524,7 @@ class SessionHardeningTests(unittest.TestCase):
             command = plan['command']
             machine = command[command.index('-machine') + 1]
             self.assertIn('li-image=' + str(inputs['li']), machine)
-            self.assertIn('cpu3-entry=0xa07800000', machine)
+            self.assertNotIn('cpu3-entry=', machine)
             self.assertEqual(plan['manifest']['camera_operations'], 0)
 
     def test_sd_export_classifies_and_pairs_captures(self):

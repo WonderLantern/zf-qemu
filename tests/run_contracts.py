@@ -8,6 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
     "clock-contract.c",
+    "display-contract.c",
     "gpio22-input-contract.c",
     "lens-profile-contract.c",
     "matrix-contract.c",

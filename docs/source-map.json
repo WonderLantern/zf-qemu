@@ -1,0 +1,2708 @@
+{
+  "schema": 1,
+  "generator": "tools/source_map.py",
+  "scope": "qemu/ overlay files listed in qemu/source-manifest.json (working tree snapshot)",
+  "origin_policy": "origin is undetermined unless an explicit documented file-level attribution exists; upstream/donor hash comparisons are relations, not proof of provenance",
+  "upstream": {
+    "repo": "https://github.com/qemu/qemu.git",
+    "version": "10.2.4",
+    "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323"
+  },
+  "donors_checked": [
+    {
+      "name": "z63-qemu",
+      "repo": "https://github.com/WonderLantern/z63-qemu",
+      "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+      "method": "git show <revision>:<same relative path>; sha256 compared with qemu/<path>"
+    }
+  ],
+  "summary": {
+    "total_files": 126,
+    "upstream": {
+      "identical": 0,
+      "modified": 18,
+      "new": 108,
+      "base_blob_verified": 18
+    },
+    "origins": {
+      "undetermined": 126
+    },
+    "donor_matches": {
+      "z63-qemu": {
+        "identical": 68,
+        "modified": 25,
+        "absent": 33
+      }
+    },
+    "with_spdx": 108,
+    "without_spdx": 18
+  },
+  "documented_attributions": [
+    {
+      "attribution_kind": "documented_file_adaptation",
+      "file_level_mapping": true,
+      "files": [
+        "plugins/zftrace.c"
+      ],
+      "from": "WonderLantern/z8-qemu plugins/z8trace.c (plugin adapted for QEMU 10.2.4 API v5; design credits RdWing/z63-qemu observation mechanisms)",
+      "license": "GPL-2.0-or-later",
+      "evidence": "NOTICE.md",
+      "commit": "unknown"
+    },
+    {
+      "attribution_kind": "documented_file_adaptation",
+      "file_level_mapping": true,
+      "files": [
+        "zf_qemu/sd_export.py"
+      ],
+      "from": "WonderLantern/Z50II-QEMU read-only FAT32/DCIM capture export",
+      "license": "GPL-2.0-or-later",
+      "evidence": "NOTICE.md",
+      "commit": "unknown"
+    },
+    {
+      "attribution_kind": "documented_file_adaptation",
+      "file_level_mapping": true,
+      "files": [
+        "tools/verify_ui.py"
+      ],
+      "from": "WonderLantern/z7-qemu local WebUI verification pattern",
+      "license": "GPL-2.0-or-later",
+      "evidence": "README.md",
+      "commit": "unknown"
+    },
+    {
+      "attribution_kind": "design_reference",
+      "file_level_mapping": false,
+      "files": [
+        "zf_qemu/gui_server.py",
+        "zf_qemu/gui.html"
+      ],
+      "from": "WonderLantern/z8-qemu WebUI request-boundary, session-token and stale-state design (README acknowledgement only; not a file-level adaptation statement)",
+      "license": "unknown",
+      "evidence": "README.md",
+      "commit": "unknown"
+    }
+  ],
+  "files": {
+    "configs/devices/aarch64-softmmu/default.mak": {
+      "overlay_sha256": "bb98876f9258cc560ec0f0223cf4e65e8b3955f9ffa2fbcee42f8158ceeb2e65",
+      "bytes": 400,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "16c4a9e12081911634685f48eb23a65844c3398e55968ed6d4ec9bd1cb030461",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 12,
+          "local_lines": 15,
+          "insertions": 3,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/arm/Kconfig": {
+      "overlay_sha256": "9257e2b4cdba10d900214ac25ddd68a945edb2c0ab07b556914ca4c7b50a2ea4",
+      "bytes": 13411,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "6d6f2c4fdd8501334c852c12bd2206e6ebe7d03b4c6e2371799cbf252da404cc",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 695,
+          "local_lines": 702,
+          "insertions": 7,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/arm/meson.build": {
+      "overlay_sha256": "606d9431b8186f1ecfdbc6a72f0c1ca1a2dc63cebff8daa8baa4078e6daa34ce",
+      "bytes": 6884,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "5b196b2689158cf9b3921c0f9c4189a6162031b9e72340464a4a044d697fd41d",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 110,
+          "local_lines": 119,
+          "insertions": 9,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 119,
+            "local_lines": 119,
+            "insertions": 1,
+            "deletions": 1
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/arm/nikon-expeed-capture-pool.h": {
+      "overlay_sha256": "665c810cc76abee2e90bec3335ba4831080b0130666c49b89b6dc7cc90c20056",
+      "bytes": 7812,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-correction.h": {
+      "overlay_sha256": "6718b4c8f190960db588e42958c18db125fffd8cc6d68649be8d20d64d33ec77",
+      "bytes": 4589,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-dsp-boot.h": {
+      "overlay_sha256": "5b967dccf91e859476a23cf7bffc748096059fea4570036f96d5cf223638605f",
+      "bytes": 47606,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-lossless.h": {
+      "overlay_sha256": "6f6ef0da9d01571dcf3470ccf1b160fb1c50c5859b6b70ef78d63b4bc97e9100",
+      "bytes": 5060,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-main-output.h": {
+      "overlay_sha256": "e962058bc1cf427755030bcd1c5aa5ca4925ad27a29abdfbeaa8baa7d6595b8f",
+      "bytes": 29943,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-motion.h": {
+      "overlay_sha256": "bc5b87b45a24f1b2c9a3fdc470ba62c454ef95f12542b621ad6c07f5a4b27a12",
+      "bytes": 12461,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-programmed-clock.h": {
+      "overlay_sha256": "cc80066ecc80315537ee109c332f6ba07ec95f0e512532ba5fb9cdf095c0bb90",
+      "bytes": 4263,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-expeed-video-preview.h": {
+      "overlay_sha256": "e96b4dab596667309cb108ecaf6ce087490395fbe7ba533f82c9e51425c87f09",
+      "bytes": 7791,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-he-runtime-absent.c": {
+      "overlay_sha256": "961825a793d3931f688f770704f643db868d86ebc2b4535cfd30ecff28ae4229",
+      "bytes": 1484,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-he-runtime.h": {
+      "overlay_sha256": "5744c314503c35c2d025f43b0cf88e9e9cfa7cf1a24ac333c81529c64ef3d3cf",
+      "bytes": 705,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-raw-pixels.h": {
+      "overlay_sha256": "92ce49075054677a490aeea027f1ddf133a90b866fccab88f870e05742e95bf7",
+      "bytes": 4126,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-wave5-codec.h": {
+      "overlay_sha256": "93ed93eaa777c8e96bd04541c229e77f3675237767c030c63da57af456fe5de6",
+      "bytes": 10377,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-audio.h": {
+      "overlay_sha256": "f1f0b325c82d9b9f26fb1a7fa41b3e33759402585848d3482264462c870b8c73",
+      "bytes": 6535,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-aux.h": {
+      "overlay_sha256": "3caef9115cc16d3e41994ef0ddfed8671fbe79475b5dadb8bdb7643b866c6a74",
+      "bytes": 3937,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-blk1524.h": {
+      "overlay_sha256": "70380ac73acaf92ccb9faffa220f507cb8e5897fa29b702ecf0724e67975139f",
+      "bytes": 3737,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-blk15d8.h": {
+      "overlay_sha256": "6771fa15bbfa9ae3405947b9e14447cb64e49f717a83a8394b7e4647c369f8a4",
+      "bytes": 2791,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-blkfam.h": {
+      "overlay_sha256": "612f6230756f2c1a603f0e64510072525a8967df7e52bf0280f38c01521a3faa",
+      "bytes": 10188,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-codec.h": {
+      "overlay_sha256": "f6c1f02dfc12521db3ed95c6a84fcc85286fd8b21722c9bdb3e9832aa037c3e9",
+      "bytes": 3528,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dev184.h": {
+      "overlay_sha256": "495a89aee7aeba8dc70064d7d275ea4b199844b8b15a2217c5923108ccb68389",
+      "bytes": 2983,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dev199.h": {
+      "overlay_sha256": "6972b38af55c49a34e24596e7dfe3cd7e5f61ff2ad070845165c10c39e83e30b",
+      "bytes": 10623,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dev1cc.h": {
+      "overlay_sha256": "8e54762bf5062fa4610a7969d21827266b993ba19dc16be7dc3ccda1db769fed",
+      "bytes": 4431,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dev1cf.h": {
+      "overlay_sha256": "4b1c39541927a1aac5f64e3990ad2c3a2ed2306ee4b742a1b1f86b41eef73e9b",
+      "bytes": 7771,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-display.h": {
+      "overlay_sha256": "ff5dc4c7cea1798d4fd253c90105e2a15e796712dbd1cbfb2e80f0ac56b37385",
+      "bytes": 44274,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 903,
+            "local_lines": 926,
+            "insertions": 23,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dsp1b80.h": {
+      "overlay_sha256": "947fffc02de5b4365c58411ebed429b403174d3756ff61380ce710be41296e42",
+      "bytes": 3824,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dsp1c80.h": {
+      "overlay_sha256": "5b759c01aa547244d2b4d91159545f60347b764588d9623eeba671d40003d79c",
+      "bytes": 5398,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dspipc.h": {
+      "overlay_sha256": "bdf2c5b2862611dce35dea5ee54fb0087b5b7ce4f40ae2cc6e0d324e6bfb3884",
+      "bytes": 17778,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-dwc3.h": {
+      "overlay_sha256": "31f28b7707d7be1ecab8f870570a1ece601e095d35df25ad1db2b358b7a7353f",
+      "bytes": 25585,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-exs1784.h": {
+      "overlay_sha256": "d205ea978eb2e6b0b0765ae76834711995e961ccbee4ec994b241a9d41fe4a7d",
+      "bytes": 4447,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-extint.h": {
+      "overlay_sha256": "7f3a26189193ec0205fbe46dbe8a00d17e669bc282c7423f80efe3616592907f",
+      "bytes": 7396,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-gfx.h": {
+      "overlay_sha256": "36aaa33cae47eeb09bbb98e031f777b492f49904f5e5d9510e52125a2a7d5a3d",
+      "bytes": 107932,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 2472,
+            "local_lines": 2660,
+            "insertions": 194,
+            "deletions": 6
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-hdmac.h": {
+      "overlay_sha256": "4834a738da922332ffb280d89c6b01fad8c968c055a9476f4d5475052705ed94",
+      "bytes": 8617,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-hdmi.h": {
+      "overlay_sha256": "a8410f5ce278751b771d7007e86a4d5981bbf4220aff05cfae36dc81b2ed2e54",
+      "bytes": 38388,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-i2c.h": {
+      "overlay_sha256": "dc0e7a1cca664027e248dbacd07bbfe3ff205ce7606afc734907fe464f335bf7",
+      "bytes": 17819,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-imu.h": {
+      "overlay_sha256": "da4133f85d7b977125f0549dd03b61864665e85027736011cbb5437ddbc2b4f9",
+      "bytes": 19123,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-isp-apb.h": {
+      "overlay_sha256": "007d9bace4efe80f5f1535fe33c0fb637294324f9cb2ea78dd7c9cf74ddb1956",
+      "bytes": 5770,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-ispband.h": {
+      "overlay_sha256": "bdfa4560c4588e26f0dd5e95a9e8de55652a3f1ab4b2312e5b667e837b557912",
+      "bytes": 10066,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-ispfam.h": {
+      "overlay_sha256": "088499b98020e60e1446bb804fe9142d6848c20fa77be77f8d7cea49fbf66ca8",
+      "bytes": 3095,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-jpegdec.h": {
+      "overlay_sha256": "f124dca524a8d2ab5a7d8c18c266505900d6823f3c773476d93419778ef6b4b4",
+      "bytes": 4379,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-lens.h": {
+      "overlay_sha256": "a6903e48e90dfe9ce68fbde03b1c4f8349ee5badd316839082b5d82b07901192",
+      "bytes": 19287,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 490,
+            "local_lines": 498,
+            "insertions": 8,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-mcu.h": {
+      "overlay_sha256": "aecb7747995d06749c9c4222b0a1f368dfd680f7b1686ce69af7b50302484d5e",
+      "bytes": 26697,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-mcukeys.h": {
+      "overlay_sha256": "ed91e5a0c6a235d8725e7b4811e5ba7855a5a4abd460f4150094eea2cee010e5",
+      "bytes": 21764,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 473,
+            "local_lines": 529,
+            "insertions": 59,
+            "deletions": 3
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-nand.h": {
+      "overlay_sha256": "72eab5038855d2bb69466bf0f1de5c7e49d0f8a5c35a92acbbd56994a9c98b15",
+      "bytes": 21019,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-noc.h": {
+      "overlay_sha256": "0769fd6c7971a42c2643e1a63da961c7ddb6095dcd754e9a6278bae93ec47cb1",
+      "bytes": 9468,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-nor.h": {
+      "overlay_sha256": "881c4462897491d0873f3cb608b58abfcaf194ab5219ed447bf5994936c34507",
+      "bytes": 11553,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-regwindow.h": {
+      "overlay_sha256": "2081c07c20f0f2ec7ea7db6e901d52ef54298601c3b2dfb05261d50e1ce83785",
+      "bytes": 9320,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 202,
+            "local_lines": 217,
+            "insertions": 15,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-scanout-format.h": {
+      "overlay_sha256": "e80b7cb595a25fcbf33175bbce1875687d3caf9af82e75ea9609c7a035089990",
+      "bytes": 3249,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-z63-scanout.h": {
+      "overlay_sha256": "24c3792a760f138918b8caca2c00c5006eaaeb73819f5f749a03ed05df6ec3af",
+      "bytes": 40128,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 796,
+            "local_lines": 1001,
+            "insertions": 290,
+            "deletions": 85
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-sensorif.h": {
+      "overlay_sha256": "10783ac2f8132f4a9144b68cca68bc6691609d61d05b9598837c9d74a2a59300",
+      "bytes": 14315,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-sio.h": {
+      "overlay_sha256": "b9ea51a30124fd972a903795754a6741b7b48326c2ba15d3ad30337a3feb7034",
+      "bytes": 16712,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-spi.h": {
+      "overlay_sha256": "cc293851a59b4ef9fa911a0b0e03969861572a7d1f728d8445aea93a67158638",
+      "bytes": 15512,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-spibus.h": {
+      "overlay_sha256": "a75028d9abbe544d756b23dc2a050b576b41544792bae515d9b5427c7114c6f6",
+      "bytes": 5767,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-stm32.h": {
+      "overlay_sha256": "55dd291d2f534ac3fb55794ecc252994102b02e2ed3069bc9f28ddd4dd2131e6",
+      "bytes": 125535,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 3107,
+            "local_lines": 3192,
+            "insertions": 92,
+            "deletions": 7
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-storage.h": {
+      "overlay_sha256": "91a468107f3335cee545c40dd29bd9e89f9e95122115305545e76d04ce0edd34",
+      "bytes": 48398,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-stream154c.h": {
+      "overlay_sha256": "136251f7a818012ae5322bf5ae34e532f057f336d73896abf566ff5081bf76d2",
+      "bytes": 3472,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-tdec.h": {
+      "overlay_sha256": "069423fef8ac90d2475c85bb109315db7cff1c7312e9d9342707ba8c03eba1b6",
+      "bytes": 3555,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-tenc.h": {
+      "overlay_sha256": "362a964be01a3da8e435ebdeb79c95187f6aa404e257da9d9a8cf3d73d9bde4d",
+      "bytes": 3892,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-toplcd.h": {
+      "overlay_sha256": "095f3794fd0a622123bb7a10b6bc32ca4053ed3f8589492fbd4565320148f926",
+      "bytes": 11934,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 272,
+            "local_lines": 326,
+            "insertions": 56,
+            "deletions": 2
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-touch.h": {
+      "overlay_sha256": "f9160ad9670efc0086030627d15715ec3e2564c6480fb741a6e6f1ede5ee4d56",
+      "bytes": 15418,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-usb.h": {
+      "overlay_sha256": "ea1cf9154d4c191b92cf3a7621d951a8c241c457a6b986e5b81555a1a43b5dcb",
+      "bytes": 44469,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 890,
+            "local_lines": 900,
+            "insertions": 11,
+            "deletions": 1
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-usbhost.h": {
+      "overlay_sha256": "8bd2382e7f6a348db2d7ad864c9ded921b5e1694a63ebafc1f01f04ad36cc47f",
+      "bytes": 25102,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-vpipe-ctl.h": {
+      "overlay_sha256": "965a4b2fbbdae55fe6eda6810062082b8c55a4d6c8f047e2142cb56f3f61a78c",
+      "bytes": 4386,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-wlsd.h": {
+      "overlay_sha256": "2b03cb94ccb2769067a908c9d10d23485a85c2edec6195533a3664f04f3bcee0",
+      "bytes": 6766,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 66,
+            "local_lines": 163,
+            "insertions": 101,
+            "deletions": 4
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-xdmac.h": {
+      "overlay_sha256": "36bfe6ced16bf002c00ca77d3c02f96a0491320b731339b4ec9937894a5816e3",
+      "bytes": 17910,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 388,
+            "local_lines": 415,
+            "insertions": 28,
+            "deletions": 1
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-yuvcomp.h": {
+      "overlay_sha256": "18176b3c2486bfc1238243ec18c70fefe8e2a30203b501d500a8831090d8cfc3",
+      "bytes": 4319,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z63-z9lab.c": {
+      "overlay_sha256": "6e62ffbfbc86b069acec50f1f573b4c92530daa708d16c06f31346d2bb7ba5cb",
+      "bytes": 1154720,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 23512,
+            "local_lines": 24745,
+            "insertions": 1287,
+            "deletions": 54
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63-z9lab.h": {
+      "overlay_sha256": "cb1a737501a0ba36c365007b8358b20eac427ccc818c4ae64caa5268b497764d",
+      "bytes": 44601,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 332,
+            "local_lines": 871,
+            "insertions": 539,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z63.c": {
+      "overlay_sha256": "c9547f880faa369924ba3b906a5cb3b16fb00e80d21d195d2d4dd9b5c4565dcc",
+      "bytes": 366595,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 6428,
+            "local_lines": 8102,
+            "insertions": 1690,
+            "deletions": 16
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z9-capture-nv16.h": {
+      "overlay_sha256": "8b50e819810843dee132f606e063a08ee253286d1be259a58151fc0dde4d3d18",
+      "bytes": 12594,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z9-d980.h": {
+      "overlay_sha256": "e5f25809aa55883721500671d83c9a7921805c50d9f2fa8c66cd5a97734970ba",
+      "bytes": 16599,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 292,
+            "local_lines": 358,
+            "insertions": 70,
+            "deletions": 4
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z9-jpeg.h": {
+      "overlay_sha256": "562ae7a1ebbc3fa5c7631bbb5a885630bac0bb2d8479738e90f3c4cbce7f6798",
+      "bytes": 5382,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z9-pcie.h": {
+      "overlay_sha256": "d372521f15ea7b89c15137d26e30c6fd4c1e24f0af381a7ebefa194c3479b3b7",
+      "bytes": 16211,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 395,
+            "local_lines": 395,
+            "insertions": 1,
+            "deletions": 1
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z9-pixels.h": {
+      "overlay_sha256": "e23ab6b7636200cc12f3277b1c72466a2e28d474864f1a543fdb54d4bc3e44c9",
+      "bytes": 39436,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 708,
+            "local_lines": 760,
+            "insertions": 60,
+            "deletions": 8
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-z9-source-ram.h": {
+      "overlay_sha256": "c8d8fbae26fe38921733c1647a0880e53c90c3975d5ecdc177eed8f5e9f4a04d",
+      "bytes": 8573,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z9-supplier-gate.h": {
+      "overlay_sha256": "750fd1764287e71ea6e2409f716a69a39a53189ec99d57923fc82d1614f932fb",
+      "bytes": 910,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-z9-thumbnail-nv16.h": {
+      "overlay_sha256": "6504383294c253e9291cb27ec0cb7439f0e98794ad2cee49724aa56d0f0232e8",
+      "bytes": 9325,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z9-video-raw.h": {
+      "overlay_sha256": "95cf9aff1280eab236f938796c3d048f89951a81b08ae7eed3ba570fcfb61e21",
+      "bytes": 31579,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; byte-identical to checked donor commit(s) z63-qemu at the same relative path; origin undetermined"
+    },
+    "hw/arm/nikon-z9-wave5.h": {
+      "overlay_sha256": "bfc77bdf905d5288299166382bca580bdaaf5bf4128aab798f27770819a2bfaf",
+      "bytes": 39405,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 714,
+            "local_lines": 719,
+            "insertions": 5,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest; path present in z63-qemu but content differs; origin undetermined"
+    },
+    "hw/arm/nikon-zf-battery-standin.h": {
+      "overlay_sha256": "56a8481e22ef5ba6cc31f8f4472709ccd469af6dbe4df929ca9482ddf26e479f",
+      "bytes": 1727,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-clock.h": {
+      "overlay_sha256": "89cad4f9c1e159278e38dfb4547ae87c1b900ec8d25551802782531ceb4d0b62",
+      "bytes": 1090,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-dbi.h": {
+      "overlay_sha256": "08aa943dd3c8830d16f64cc134ed12674393d8418db47287ba5b2971a55fb039",
+      "bytes": 8667,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-display3e.h": {
+      "overlay_sha256": "f2b2874226875e82539171ba05d7d063e678813631e23d553c52282e59a0d7dd",
+      "bytes": 1520,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-eye-i2c.h": {
+      "overlay_sha256": "5c488a1afcaaaf52d4aa06c5ca58dca62356e2f328526632426ec5a4e7e7af16",
+      "bytes": 2022,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-eye.h": {
+      "overlay_sha256": "af775bc74f162a580194c85ffdbc86af6f280bafb1b81b89acc296b237b6b091",
+      "bytes": 732,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-gpio-input.h": {
+      "overlay_sha256": "e07a402adf89878fa1211f7df6a73b1fa8b6d5aa288fc4c7f16eb344b89f515c",
+      "bytes": 683,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-isp-small-owner.h": {
+      "overlay_sha256": "808ac4fd7a4a41fcdf0db6f376c55e3e8ecaf076a97315866e5c02d821da713c",
+      "bytes": 659,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-isp192-owner.h": {
+      "overlay_sha256": "50ed1e54e2c4576518cb2e3fe87ec7483d5ea589a2f72b229a228ff1d60c4717",
+      "bytes": 475,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-isp199-config.h": {
+      "overlay_sha256": "fa93e88bcfbc2ab809fab69667dda1811d792df4570422204013dde5ad31fd74",
+      "bytes": 700,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-isp199-owner.h": {
+      "overlay_sha256": "45c56869ca9bfa16cb2a3ce002a0a92bcccf7a235f72f9fd587f4eddb0da5150",
+      "bytes": 1847,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-isp1a3-config.h": {
+      "overlay_sha256": "fb58baacc3fdb7cfd809fc071c7bcbc45dfe2c52897f67a34148e9b0c45fa2cc",
+      "bytes": 1107,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-lens-profile.h": {
+      "overlay_sha256": "43d3f1c7ce7bd631866e268bb0ac2ea731e44f27421c8e50db57ede9693ce360",
+      "bytes": 2599,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-matrix.h": {
+      "overlay_sha256": "bfb8c995bea8aca52cb1e373acd3b395b5d969fbbd0ae1ad56be95265b90b06f",
+      "bytes": 4622,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-pcie.h": {
+      "overlay_sha256": "43311b120e531d301a8d9e48f172444676c1136738804f1f9dfd8c3c8175d2ac",
+      "bytes": 2669,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-ramdump.h": {
+      "overlay_sha256": "3d50db67c027b9b7cc99e8a708d757de72fb50835770f5f54768881386a81e78",
+      "bytes": 1479,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-rng.h": {
+      "overlay_sha256": "6344ac4a72417d736a9e4ad7588ba23b053926edc89760aae0b1b1aa56517833",
+      "bytes": 2936,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sd-mode3.h": {
+      "overlay_sha256": "0149fc97ed62062e03ab2a73d126b1b9d08894588acc38f56d252c363d5620b9",
+      "bytes": 9595,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sd.h": {
+      "overlay_sha256": "2cfec6541e9999a111a25b721d1be8b178210089a9ef6f07bc44650abe3ecc9f",
+      "bytes": 9521,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sdhci-probe.h": {
+      "overlay_sha256": "7b3d5fc892cb72091411e4612fa267ffe025db2c3b757f5bf1b38e386377dabc",
+      "bytes": 12120,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sensorif-aux-config.h": {
+      "overlay_sha256": "ef15d3d01c22e08833fc7148374bb69401edc8feb7c6c64e3dade836ef0bc7c6",
+      "bytes": 1251,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sensorif-group.h": {
+      "overlay_sha256": "c532635a5da96bce76c0cf99733191111cfe06ad2ef94f57d2a68c261c763ee8",
+      "bytes": 307,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sensorif-output-config.h": {
+      "overlay_sha256": "11355b6699660b90cf881f1e15b194ae31a4f014bce32ca0807410597d89a84f",
+      "bytes": 779,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-sensorif-primary.h": {
+      "overlay_sha256": "92eacb81667075d1543fe10d7768765aaae451f4deea5c8ca549c7236e96f091",
+      "bytes": 2828,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-stream154c.h": {
+      "overlay_sha256": "247d93856530cfd05cf60963f2da861af070140f609b8ad5f6c10dfc40f76fc6",
+      "bytes": 1451,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-temperature.h": {
+      "overlay_sha256": "a74269325939729fed9c6c960acd8daca9a1b30bf5d0cc1272507198827414d4",
+      "bytes": 2558,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf-toplcd.h": {
+      "overlay_sha256": "561937dd1dec242ca7459d4fbacf415831efd52abfe08fc324ea6e43710e634b",
+      "bytes": 4164,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/arm/nikon-zf.c": {
+      "overlay_sha256": "81cdf3ec98f8e717bbb2510716d739c58c2450765769c4965d42a1921f9249f7",
+      "bytes": 1745,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/intc/arm_gicv3_redist.c": {
+      "overlay_sha256": "9a4f04eb109371c94a17babf4bca3b34e95862ce09578a1a368c7231436958e8",
+      "bytes": 40452,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "d8b291374bc16c87ac09a6485aa470a039d688c2cdd9101d62e4b77c1b344731",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 1187,
+          "local_lines": 1202,
+          "insertions": 15,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/misc/stm32f4xx_exti.c": {
+      "overlay_sha256": "114e420f8e10a1d9e1821be396529d65035793a6e73ae07ae74433eeee542da2",
+      "bytes": 5931,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "d0ac074ba3531954dfee8b8727230394e5b1f11abf677eed25569524c5749c1f",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 188,
+          "local_lines": 202,
+          "insertions": 17,
+          "deletions": 3
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/pci-host/designware.c": {
+      "overlay_sha256": "2516addffdd2b028e9b168b1f8492123e18498a1702330f842f1bda2691fe7fe",
+      "bytes": 28430,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "4d5193d4352a728b9f47ad094c5299e0911bace8e1b4c6da1190aa1eccf0b0cd",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 778,
+          "local_lines": 802,
+          "insertions": 28,
+          "deletions": 4
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 781,
+            "local_lines": 802,
+            "insertions": 23,
+            "deletions": 2
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/sd/nikon-sdio-wifi-ctl.h": {
+      "overlay_sha256": "69828ac440888fc70224730744d3599d6b822824f799f95d70edc284e215c030",
+      "bytes": 12613,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/sd/nikon-sdio-wifi-impl.h": {
+      "overlay_sha256": "7ac82cdd593ee47679e4e10624a51ecaa042df6305f3f4b577beba79fcd9b03a",
+      "bytes": 55814,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "hw/sd/sd.c": {
+      "overlay_sha256": "bf89037d5e60779a38b41ac25115a8d20d95c2bd53f808f6cb0b85577d022b43",
+      "bytes": 102891,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "237c29a36cb2fee6ae57aab700c4c4772a4b6c9455268ade83a1ec2be0ccbbc7",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 3256,
+          "local_lines": 3263,
+          "insertions": 9,
+          "deletions": 2
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 3256,
+            "local_lines": 3263,
+            "insertions": 9,
+            "deletions": 2
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/sd/sdhci-pci.c": {
+      "overlay_sha256": "f8e99ddfae3a678be45ae9d69c6d918cd99ccfff5919abfd33de5ac9e6550881",
+      "bytes": 2878,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "d80b778c11ff3ce03e4f2b80ac7c33fa0883292dce632162d9afd0fa2d701f77",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 85,
+          "local_lines": 97,
+          "insertions": 13,
+          "deletions": 1
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 85,
+            "local_lines": 97,
+            "insertions": 13,
+            "deletions": 1
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/sd/sdhci.c": {
+      "overlay_sha256": "b4bd3c61add6ad73e78945552f53f01268bee212e57126e40d50f3beaf4220ac",
+      "bytes": 64252,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "2851216bcb51c6291142cf1e4cbfb5eb9b91e7187eda3bb0cc3a285bc132bfc6",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 1979,
+          "local_lines": 2005,
+          "insertions": 26,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 1979,
+            "local_lines": 2005,
+            "insertions": 26,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "hw/timer/stm32f2xx_timer.c": {
+      "overlay_sha256": "28a5ea5076e6cc63c4e55faee8115edd2361338e33863e97c4d03bdb351aa9af",
+      "bytes": 23252,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "622413aa81ea76a0c1ae99edcdb7993b5c7c962fefc6ab761d83823d71077cb6",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 346,
+          "local_lines": 677,
+          "insertions": 339,
+          "deletions": 8
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "include/hw/pci-host/designware.h": {
+      "overlay_sha256": "95236f7608e8267bdf7fcca4994ce7ddf89b257cf6e5885d9f3fbbc596c1b414",
+      "bytes": 2631,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "2b9fa3e96d0d54d1b2db3915d33684c61ff28cd15f86a6f452e5a30817e149e9",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 102,
+          "local_lines": 103,
+          "insertions": 1,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 102,
+            "local_lines": 103,
+            "insertions": 1,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "include/hw/sd/nikon-sdio-wifi.h": {
+      "overlay_sha256": "fce6a5ff93e6cba999461b14a38ce1a49eab404f958b3294be459a365e9b8216",
+      "bytes": 266,
+      "spdx": "GPL-2.0-or-later",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": null,
+        "state": "new",
+        "base_blob_verified": false
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "absent"
+        }
+      },
+      "origin": "undetermined",
+      "note": "not present in upstream manifest or checked donor commits; origin undetermined"
+    },
+    "include/hw/sd/sdhci.h": {
+      "overlay_sha256": "335e98512c8e398c405f07a6030d3d7e914b2d31efb394612d5595c2601a2e82",
+      "bytes": 5170,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "c3721c8ddcebd92f10e7d1b47b6c1ecd5db8aa23c79da76e77a4870d1d3e6f13",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 135,
+          "local_lines": 136,
+          "insertions": 1,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "modified",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936",
+          "diff": {
+            "reference_lines": 135,
+            "local_lines": 136,
+            "insertions": 1,
+            "deletions": 0
+          }
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "include/hw/timer/stm32f2xx_timer.h": {
+      "overlay_sha256": "a54f4df0f2a7659b35d0d4194c0823b29b34278f910b1496edae173b0f9699e3",
+      "bytes": 3816,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "dbeec8f54232b7c5014466912252c449323018b5a98951750d8d1ca48dc5f411",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 102,
+          "local_lines": 119,
+          "insertions": 17,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "target/arm/cpu.h": {
+      "overlay_sha256": "6ee1ce75a8d2e762b9a33cbfe5d5e650064fa2e4d62ba1174224b302716a26c5",
+      "bytes": 94478,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "fb19c187ea418c26d3d13acd996673ea5e2df92c639306bc0a7124fac923c91c",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 2654,
+          "local_lines": 2662,
+          "insertions": 8,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "target/arm/tcg/a64.decode": {
+      "overlay_sha256": "a1386d5a4f84202e68da09d4e76f3ed212094cba716828643066e663b51fa4c6",
+      "bytes": 95559,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "8b7ea3ad76d4a71c2a283b1cc778bc69cbe0fa0eeb59060cbabffb0d9452c5f6",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 1927,
+          "local_lines": 1926,
+          "insertions": 2,
+          "deletions": 3
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "target/arm/tcg/helper.h": {
+      "overlay_sha256": "57f5794ddb3fd3056e078b9a414993fc718612ffd5ad94ed0783e24f538df7eb",
+      "bytes": 57030,
+      "spdx": "GPL-2.0-or-later */",
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "1d8f0764b81a805f73500b7cb140176e20505dc362a1d87be3b46c3adfc67f2f",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 1123,
+          "local_lines": 1124,
+          "insertions": 1,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "target/arm/tcg/op_helper.c": {
+      "overlay_sha256": "62e5c028907f0b2d154bac38f8e89f082c108597461e4b1214259af46c5e367d",
+      "bytes": 39601,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "8e83606e52e74bb358e17c5a44c6d20740af9f695ee78cbcdfa46853fd0abecc",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 1283,
+          "local_lines": 1340,
+          "insertions": 57,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    },
+    "target/arm/tcg/translate-a64.c": {
+      "overlay_sha256": "727a344c846dff3e79ad815bfd1a92fbd0830a19400b64fc90d9b0dc1fae7894",
+      "bytes": 332582,
+      "spdx": null,
+      "upstream": {
+        "revision": "3e0bcba1ca7d6607ca49a988d165f052a3a53323",
+        "upstream_sha256": "1599b46ff223457abf637abc871b6f9311425d31cd7528ddc90c79807fd1af56",
+        "state": "modified",
+        "base_blob_verified": true,
+        "diff": {
+          "reference_lines": 10947,
+          "local_lines": 10959,
+          "insertions": 12,
+          "deletions": 0
+        }
+      },
+      "donor_matches": {
+        "z63-qemu": {
+          "match": "identical",
+          "revision": "055b82d29350367f2036f70793a5aa332cf08936"
+        }
+      },
+      "origin": "undetermined",
+      "note": "differs from verified upstream base blob; origin undetermined (relation is not proof of authorship/provenance)"
+    }
+  }
+}

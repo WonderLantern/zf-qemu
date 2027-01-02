@@ -101,6 +101,8 @@
 
 #include <sys/mman.h>
 
+#include "hw/arm/nikon-z63-scanout-format.h"
+
 #define Z63_DISP_R_OUTMODE   0x15cc
 #define Z63_DISP_R_W0        0x132c
 #define Z63_DISP_R_H0        0x1328
@@ -351,7 +353,7 @@ static bool z63_scanout_latch(Z63Scanout *s)
     /* Until a slot is enabled there is no frame to keep, so follow the
      * registers; after that, only a request moves the latch. */
     if (s->latched && !r[0x2684 / 4] &&
-        (s->layer[(Z63_DISP_R_ROIEN - 0x2400) / 4] & 0x3ff)) {
+        z63_scanout_roi_enable(s->layer[(Z63_DISP_R_ROIEN - 0x2400) / 4])) {
         return false;
     }
     memcpy(s->layer, &r[0x2400 / 4], sizeof(s->layer));
@@ -376,7 +378,7 @@ static void z63_scanout_pick(Z63Scanout *s)
         if (sized < 0) {
             sized = u;
         }
-        if (best < 0 && (r[Z63_DISP_R_ROIEN / 4] & 0x3ff)) {
+        if (best < 0 && z63_scanout_roi_enable(r[Z63_DISP_R_ROIEN / 4])) {
             best = u;
         }
     }
@@ -421,25 +423,12 @@ static void z63_scanout_dump(Z63Scanout *s, const uint32_t *px,
     rename(tmp, s->dump);
 }
 
-/* The controller packs a width/height or x/y pair into one word: the first
- * in the low 16 bits, the second in bits 16..29. */
-static inline void z63_disp_pair(uint32_t v, unsigned *a, unsigned *b)
-{
-    *a = v & 0xffff;
-    *b = (v >> 16) & 0x3fff;
-}
-
 /* A plane address as the controller holds it, to a guest physical one;
  * see "Format 6" above. 0 when it does not land in DRAM. */
 static hwaddr z63_scanout_phys(uint64_t bus, uint64_t len)
 {
-    if (bus >> 34 == 3) {
-        bus -= 0x400000000ULL;
-    }
-    if (bus < Z63_DRAM_BASE || bus + len > Z63_DRAM_BASE + Z63_DRAM_SIZE) {
-        return 0;
-    }
-    return bus;
+    return (hwaddr)z63_scanout_bus_to_phys(bus, len, Z63_DRAM_BASE,
+                                           Z63_DRAM_SIZE);
 }
 
 /* Format 6, one slot: 4:2:2 Y0 Y1 U V plus an A8 plane, through the
@@ -453,7 +442,7 @@ static bool z63_scanout_yuva(Z63Scanout *s, unsigned slot, uint64_t base,
     unsigned o = Z63_DISP_R_ALPHA_LO + 8 * slot;
     uint64_t abus = z63_disp_reg(s, o) |
                     ((uint64_t)(z63_disp_reg(s, o + 4) & 0xf) << 32);
-    unsigned astride = z63_disp_reg(s, Z63_DISP_R_ASTRIDE + 4 * slot) & 0xffff;
+    unsigned astride = z63_scanout_stride(z63_disp_reg(s, Z63_DISP_R_ASTRIDE + 4 * slot));
     hwaddr color = z63_scanout_phys(base, (uint64_t)stride * sh);
     hwaddr alpha = z63_scanout_phys(abus, (uint64_t)astride * sh);
     g_autofree uint8_t *crow = NULL, *arow = NULL;
@@ -467,11 +456,8 @@ static bool z63_scanout_yuva(Z63Scanout *s, unsigned slot, uint64_t base,
         return false;
     }
     for (unsigned r = 0; r < 3; r++) {
-        uint32_t word = z63_disp_reg(s, Z63_DISP_R_MATRIX + 4 * r);
-
-        for (unsigned c = 0; c < 3; c++) {
-            m[r * 3 + c] = (int8_t)(word >> (c * 8));
-        }
+        z63_fmt6_matrix_row(z63_disp_reg(s, Z63_DISP_R_MATRIX + 4 * r),
+                            &m[r * 3]);
     }
     crow = g_malloc(stride);
     arow = g_malloc(astride);
@@ -480,20 +466,9 @@ static bool z63_scanout_yuva(Z63Scanout *s, unsigned slot, uint64_t base,
         cpu_physical_memory_read(alpha + (uint64_t)y * astride, arow, astride);
         for (unsigned x = 0; x < sw && dx0 + x < w; x++) {
             const uint8_t *pair = crow + (x & ~1u) * 2;
-            int in[3] = { pair[x & 1], pair[2] - 128, pair[3] - 128 };
-            unsigned a = arow[x];
             uint32_t *out = &dst[(dy0 + y) * w + dx0 + x];
-            uint32_t below = *out, px = 0;
 
-            for (unsigned r = 0; r < 3; r++) {
-                int v = CLAMP((m[r * 3] * in[0] + m[r * 3 + 1] * in[1] +
-                               m[r * 3 + 2] * in[2] + 32) >> 6, 0, 255);
-                unsigned b = (below >> (16 - 8 * r)) & 0xff;
-
-                px |= (uint32_t)((v * a + b * (255 - a) + 127) / 255)
-                      << (16 - 8 * r);
-            }
-            *out = px;
+            *out = z63_fmt6_blend(m, pair, x & 1, arow[x], *out);
         }
     }
     return true;
@@ -719,7 +694,7 @@ static bool z63_scanout_update(Z63Scanout *s)
                            z63_disp_reg(s, Z63_DISP_R_CONTROL + zf_scanout_output_delta(s)));
         return false;
     }
-    enable = z63_disp_reg(s, Z63_DISP_R_ROIEN) & 0x3ff;
+    enable = z63_scanout_roi_enable(z63_disp_reg(s, Z63_DISP_R_ROIEN));
     /* Zf can run the direct image with all overlay slots disabled. */
     direct_enabled = s->zf_outputs && (z63_disp_reg(s, 0x100) & 3) == 3;
     if (!enable && !direct_enabled) {
@@ -728,7 +703,7 @@ static bool z63_scanout_update(Z63Scanout *s)
         return false;
     }
     fmt = z63_disp_reg(s, Z63_DISP_R_FORMAT) & 7;
-    if (enable && fmt != 0 && fmt != 2 && fmt != 6) {
+    if (enable && !z63_scanout_format_supported(fmt)) {
         z63_scanout_refuse(s, "pixel format %u (+%#x) is not one of the "
                            "three established (0, 2, 6)", fmt,
                            Z63_DISP_R_FORMAT);
@@ -778,7 +753,7 @@ static bool z63_scanout_update(Z63Scanout *s)
         }
         z63_disp_pair(z63_disp_reg(s, Z63_DISP_R_ROIEXT + 4 * slot), &sw, &sh);
         z63_disp_pair(z63_disp_reg(s, Z63_DISP_R_PLACE + 4 * slot), &px, &py);
-        stride = z63_disp_reg(s, Z63_DISP_R_STRIDE + 4 * slot) & 0xffff;
+        stride = z63_scanout_stride(z63_disp_reg(s, Z63_DISP_R_STRIDE + 4 * slot));
         if (slot == 0) {
             base = z63_disp_reg(s, Z63_DISP_R_ADDR0_LO) |
                    ((uint64_t)z63_disp_reg(s, Z63_DISP_R_ADDR0_HI) << 32);
@@ -822,9 +797,7 @@ static bool z63_scanout_update(Z63Scanout *s)
                     if ((x + 1) * 4 > stride) {
                         break;
                     }
-                    p = ((uint32_t)row[x * 4 + 0] << 16) |
-                        ((uint32_t)row[x * 4 + 1] << 8) |
-                        row[x * 4 + 2];
+                    p = z63_fmt0_rgb(&row[x * 4]);
                 } else {
                     /* little-endian u16 0xABGR, four bits per channel */
                     uint16_t v;
@@ -833,9 +806,7 @@ static bool z63_scanout_update(Z63Scanout *s)
                         break;
                     }
                     v = row[x * 2] | ((uint16_t)row[x * 2 + 1] << 8);
-                    p = (((uint32_t)(v & 0xf) * 0x11) << 16) |
-                        (((uint32_t)((v >> 4) & 0xf) * 0x11) << 8) |
-                        ((uint32_t)((v >> 8) & 0xf) * 0x11);
+                    p = z63_fmt2_rgb(v);
                 }
                 dst[dy * w + dx] = p;
             }

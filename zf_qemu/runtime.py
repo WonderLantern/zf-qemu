@@ -19,11 +19,11 @@ PACKAGE = Path(__file__).resolve().parent
 EXPECTED = json.loads((PACKAGE / 'inputs.json').read_text())
 LOCAL_IMAGES = frozenset({'snor_user', 'nand'})
 REQUIRED = ('eg', 'loader', 'snor_user', 'li', 'mcu', 'nand')
-PLUGIN_OPTIONS = frozenset({'out', 'cpu', 'calls', 'lo', 'hi', 'pclo', 'pchi',
-                            'limit', 'per_site', 'app_log', 'access'})
+PLUGIN_OPTIONS = frozenset({'out', 'cpu', 'calls', 'mcalls', 'lo', 'hi', 'pclo', 'pchi',
+                            'limit', 'per_site', 'app_log', 'access',
+                            'funcs', 'after', 'afterx0', 'cap'})
 PROFILE = (
     'lens=on',
-    'zf-lens-settings=50:100',
     'zf-ramdump-zeros=on', 'zf-multi-io-counter=on',
     'zf-sensorif-aux=on', 'zf-sensorif-output-config=on', 'zf-sensorif-group=on',
     'zf-sensorif-primary=on', 'zf-sensorif-source-period-ns=33333333',
@@ -222,13 +222,22 @@ class Configuration:
         return {'command': command, 'manifest': manifest}
 
     def _build_command(self, run, identities, sensor_input, options, materialize, plugins=()):
-        # `li-cpu3=on|off` is a private switch (never forwarded to QEMU): it
-        # decides whether Linux takes the body's fourth core.
+        # `li-cpu3=on|off` is a private switch (never forwarded to QEMU).
+        # It used to add cpu3-entry=0xa07800000, which made the model start
+        # CPU3 as Linux at reset.  That stand-in races with the firmware's
+        # own LI staging (kernel/raw DTB/initrd writes) and is no longer
+        # used: the firmware releases CPU3 itself and boots Linux.  Keep
+        # accepting the option (and ZF_LI_CPU3) for compatibility, ignore it.
         options = list(options)
-        cpu3 = os.environ.get('ZF_LI_CPU3', '')
+        serial_socket = os.environ.get('ZF_SERIAL_SOCKET', '') == '1'
         for option in list(options):
             if option.startswith('li-cpu3='):
-                cpu3 = '1' if option.split('=', 1)[1] == 'on' else '0'
+                options.remove(option)
+            elif option.startswith('serial-socket='):
+                value = option.split('=', 1)[1]
+                if value not in {'on', 'off'}:
+                    raise ValueError('serial-socket wants on or off')
+                serial_socket = value == 'on'
                 options.remove(option)
         for path in (*self.inputs.values(), run, sensor_input):
             if any(char in str(path) for char in ',\n\r'):
@@ -237,13 +246,6 @@ class Configuration:
                    'snor-user=' + str(self.inputs['snor_user']), 'image-in-dram=off',
                    'li-image=' + str(self.inputs['li']), 'li-wait-ipc=off',
                    'mcu-image=' + str(self.inputs['mcu']), 'battery-standin=on']
-        if cpu3 == '1':
-            # The body asks for CPU3 as a fourth RTOS core.  Handing it to
-            # Linux (cpu3-entry) starves the body: with that stand-in the
-            # preview compositor never re-arms after a mode-lever change,
-            # so the movie i menu never draws.  The body
-            # keeps CPU3 unless ZF_LI_CPU3=1 asks for the stand-in.
-            machine.append('cpu3-entry=0xa07800000')
         # A fresh per-run copy keeps the validated local NAND image immutable.
         if materialize:
             shutil.copyfile(self.inputs['nand'], run / 'nand-working.img')
@@ -258,6 +260,9 @@ class Configuration:
             extra[key] = value
         profile = dict(option.split('=', 1) for option in PROFILE)
         profile['z9-capture-raw'] = str(sensor_input)
+        if os.environ.get('ZF_GUI_SCANOUT_LIVE') == '1':
+            # WebUI opt-in only: CLI runs keep their existing file footprint.
+            profile.setdefault('scanout-live', str(run / 'live'))
         profile.update(extra)
         machine += [key + '=' + value for key, value in profile.items()]
         drives = []
@@ -268,16 +273,29 @@ class Configuration:
                                 '-b', str(self.media_dir / (name + '.raw')), str(overlay)], check=True)
             machine.append(f'zf-{name}-drive=zf-{name}')
             drives += ['-drive', f'if=none,id=zf-{name},format=qcow2,file={overlay}']
+        if serial_socket and len(str(run / 'uart.sock').encode()) >= 104:
+            raise ValueError('state_dir is too long for the serial Unix socket; choose a shorter Linux path')
         plugin_args, plugin_records = plugin_command(plugins)
+        if serial_socket:
+            # Opt-in local Unix socket (filesystem permissions, no TCP bind)
+            # plus the same serial.log the file backend produced. The socket
+            # accepts one host client at a time; tools/guest_shell.py uses it.
+            serial_args = ['-chardev',
+                           f'socket,id=zfserial,path={run}/uart.sock,server=on,wait=off,logfile={run}/serial.log',
+                           '-serial', 'chardev:zfserial']
+        else:
+            serial_args = ['-serial', 'file:' + str(run / 'serial.log')]
         command = [str(self.qemu), '-machine', ','.join(machine), '-cpu', 'cortex-a53',
                    '-smp', '4,maxcpus=5', '-bios', str(self.inputs['eg']),
-                   '-serial', 'file:' + str(run / 'serial.log'), '-monitor', 'none',
+                   *serial_args, '-monitor', 'none',
                    '-display', 'none', '-nic', 'none', '-no-reboot', '-no-shutdown',
                    '-qmp', f'unix:{run}/qmp.sock,server=on,wait=off',
                    '-gdb', f'unix:{run}/gdb.sock,server=on,wait=off', *drives, *plugin_args]
         manifest = {'inputs': identities, 'command': command,
                     'profile': 'functional Zf display/capture; synthetic battery, lens and sensor',
                     'camera_operations': 0}
+        if serial_socket:
+            manifest['serial_socket'] = 'uart.sock'
         if plugin_records:
             manifest['plugins'] = plugin_records
         if materialize:

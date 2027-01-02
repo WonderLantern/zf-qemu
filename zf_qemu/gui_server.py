@@ -1,6 +1,6 @@
 """Loopback browser GUI for an interactive, indefinite Zf QEMU session."""
 from __future__ import annotations
-import argparse, base64, hashlib, json, os, secrets, shutil, socket, struct, subprocess, tempfile, threading, time, zipfile, zlib
+import argparse, base64, hashlib, json, os, re, secrets, shutil, socket, struct, subprocess, tempfile, threading, time, zipfile, zlib
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +35,67 @@ MODE_LEVER = {'photo': 'idle', 'video': 'pos1', 'monochrome': 'pos2'}
 # Safety cap (host seconds since the launch) for throwing the lever: normally it
 # is thrown as soon as the display has armed its slot, see _apply_mode_lever().
 MODE_LEVER_DELAY = float(os.environ.get('ZF_MODE_LEVER_DELAY', '120'))
+
+# Zf keys and the single-value model properties a held key drives.  Fn and
+# shutter/half-shutter use their own model properties/pins (handled below).
+INPUT_KEYS = frozenset({'menu', 'up', 'down', 'left', 'right', 'ok', 'play', 'delete',
+                        'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie',
+                        'display-mode', 'fn', 'half-shutter', 'shutter'})
+INPUT_PROPERTIES = {
+    'menu': ('mcu-menu', True, False),
+    'up': ('mcu-navigation', 'up', 'none'),
+    'down': ('mcu-navigation', 'down', 'none'),
+    'left': ('mcu-navigation', 'left', 'none'),
+    'right': ('mcu-navigation', 'right', 'none'),
+    'ok': ('mcu-button', 'ok', 'none'),
+    'play': ('mcu-button', 'play', 'none'),
+    'delete': ('mcu-button', 'delete', 'none'),
+    'ae-af-lock': ('mcu-button', 'ae-af-lock', 'none'),
+    'i': ('mcu-button', 'i', 'none'),
+    'zoom-in': ('mcu-button', 'zoom-in', 'none'),
+    'zoom-out': ('mcu-button', 'zoom-out', 'none'),
+    'disp': ('mcu-button', 'disp', 'none'),
+    'movie': ('mcu-button', 'movie', 'none'),
+    'display-mode': ('mcu-button', 'display-mode', 'none'),
+}
+PIN_KEYS = frozenset({'half-shutter', 'shutter'})
+# Kept below the HTTP handler's 15 s socket timeout with margin.
+MAX_HOLD_SECONDS = 10
+
+# G3 read-only HMP allowlist.  Only fixed inspection commands and a bounded
+# virtual-memory dump (count 1..64, $pc or a hex literal address) are accepted;
+# arbitrary monitor commands (writes, resets, device changes) are rejected.
+HMP_FIXED = frozenset({'info status', 'info cpus', 'info registers',
+                       'info qtree', 'info mtree'})
+HMP_MAX_COUNT = 64
+HMP_CPU_MAX = 4
+HMP_X_RE = re.compile(
+    r'^x\s*/\s*([1-9][0-9]*)?([odux])?([bhwg])?\s+(0x[0-9a-fA-F]+)$')
+
+
+def validate_hmp(command, cpu=0):
+    if not isinstance(command, str):
+        raise ValueError('HMP command must be a string')
+    if isinstance(cpu, bool) or not isinstance(cpu, int) or not 0 <= cpu <= HMP_CPU_MAX:
+        raise ValueError('HMP cpu must be an integer 0..4')
+    normalized = ' '.join(command.strip().split())
+    if normalized in HMP_FIXED:
+        return normalized
+    match = HMP_X_RE.match(normalized)
+    if not match:
+        raise ValueError('HMP command is not in the read-only whitelist')
+    count_text, fmt, size, addr = match.groups()
+    if not count_text and not fmt and not size:
+        raise ValueError('HMP x needs a count or format')
+    count = int(count_text or '1')
+    if not 1 <= count <= HMP_MAX_COUNT:
+        raise ValueError(f'HMP x count must be 1..{HMP_MAX_COUNT}')
+    value = int(addr, 16)
+    if value >= (1 << 64):
+        raise ValueError('HMP x address out of range')
+    addr = '0x%x' % value
+    canonical = 'x/' + (count_text or '') + (fmt or '') + (size or '') + ' ' + addr
+    return canonical
 
 def image_to_nz9raw(payload, target=None):
     """Convert every picture to a fixed 24.4 MP RGGB sensor-input frame."""
@@ -143,6 +204,9 @@ class Session:
         self.log_path = None
         self.fn_held = False
         self.fn_locked = False
+        self.held_keys = set()
+        self.held_counts = {}
+        self.pin_low = {'G1': False, 'G13': False}
         self.paused = False
         self.mode = 'photo'
         self.lens_path = CONFIG.state_dir / 'lens-settings.json'
@@ -240,11 +304,16 @@ class Session:
                     pass
                 self.proc.poll()
             self._ensure_media()
-            # Photo mode keeps Linux on CPU3 (the historical default); the
-            # movie modes need the core back or the preview compositor stops
-            # arming the display slots after the lever moves.
-            self.run, self.proc = CONFIG.launch(
-                TEST_RAW, ['li-cpu3=' + ('on' if self.mode == 'photo' else 'off')])
+            # The firmware releases CPU3 and boots the LI Linux image by
+            # itself (staging kernel/DTB/initrd first); the old model-side
+            # li-cpu3 stand-in raced with that staging and is now ignored
+            # by the runtime, so no li-cpu3 option is passed any more.
+            self.run, self.proc = CONFIG.launch(TEST_RAW)
+            self.held_keys.clear()
+            self.held_counts.clear()
+            self.pin_low = {'G1': False, 'G13': False}
+            self.fn_held = False
+            self.fn_locked = False
             self.paused = False
             launched = time.monotonic()
             self.log_path = self.run / 'qemu.log'
@@ -382,6 +451,112 @@ class Session:
             except OSError: pass
         return '\n'.join(x for x in chunks if x).strip() or '尚无运行日志'
 
+    def log_chunk(self, source, offset, limit):
+        if source not in ('qemu', 'inputs', 'serial'):
+            raise ValueError('日志源必须是 qemu、inputs 或 serial')
+        if offset < -1 or limit < 1 or limit > 262144:
+            raise ValueError('日志偏移/长度无效')
+        run_dir = None
+        if self.run:
+            try:
+                run_dir = Path(self.run)
+            except TypeError:
+                run_dir = None
+        paths = {'qemu': self.log_path or ((run_dir / 'qemu.log') if run_dir else None),
+                 'inputs': (run_dir / 'gui-inputs.jsonl') if run_dir else None,
+                 'serial': (run_dir / 'serial.log') if run_dir else None}
+        path = paths[source]
+        if not path:
+            return {'source': source, 'offset': 0, 'next': 0, 'size': 0,
+                    'reset': False, 'exists': False, 'data': '', 'eof': True}
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return {'source': source, 'offset': 0, 'next': 0, 'size': 0,
+                    'reset': False, 'exists': False, 'data': '', 'eof': True}
+        reset = False
+        if offset == -1:
+            start = max(0, size - limit)
+            reset = True
+        elif offset > size:
+            start = 0
+            reset = True
+        else:
+            start = offset
+        try:
+            with path.open('rb') as stream:
+                if 0 < start < size:
+                    stream.seek(start)
+                    probe = stream.read(min(4, size - start))
+                    skip = 0
+                    while skip < len(probe) and (probe[skip] & 0xC0) == 0x80:
+                        skip += 1
+                    start += skip
+                stream.seek(start)
+                raw = stream.read(min(limit, max(0, size - start)))
+                while raw:
+                    try:
+                        text = raw.decode('utf-8')
+                        break
+                    except UnicodeDecodeError as exc:
+                        if exc.reason == 'unexpected end of data' and start + len(raw) < size:
+                            lead = raw[exc.start]
+                            expected = (2 if lead & 0xE0 == 0xC0 else
+                                        3 if lead & 0xF0 == 0xE0 else
+                                        4 if lead & 0xF8 == 0xF0 else 1)
+                            need = expected - (len(raw) - exc.start)
+                            if need > 0:
+                                more = stream.read(min(need, size - (start + len(raw))))
+                                if more:
+                                    raw += more
+                                    continue
+                        text = raw.decode('utf-8', errors='replace')
+                        break
+                else:
+                    text = ''
+        except OSError:
+            return {'source': source, 'offset': start, 'next': start, 'size': size,
+                    'reset': reset, 'exists': True, 'data': '', 'eof': start >= size}
+        next_offset = start + len(raw)
+        return {'source': source, 'offset': start, 'next': next_offset,
+                'size': size, 'reset': reset, 'exists': True,
+                'data': text, 'eof': next_offset >= size}
+
+
+    def run_details(self):
+        running = bool(self.proc and self.proc.poll() is None)
+        details = {'demo': False, 'run': str(self.run) if self.run else None,
+                   'running': running, 'pid': self.proc.pid if running else None,
+                   'manifest': None, 'files': []}
+        if not self.run:
+            return details
+        try:
+            run_dir = Path(self.run)
+        except TypeError:
+            return details
+        details['run'] = str(run_dir)
+        manifest_path = run_dir / 'manifest.json'
+        try:
+            if manifest_path.is_file() and manifest_path.stat().st_size <= 262144:
+                manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+                if isinstance(manifest, dict):
+                    details['manifest'] = manifest
+        except (OSError, ValueError, TypeError):
+            pass
+        try:
+            files = []
+            for entry in sorted(run_dir.iterdir(), key=lambda item: item.name)[:200]:
+                try:
+                    stat = entry.stat()
+                except OSError:
+                    continue
+                files.append({'name': entry.name, 'bytes': stat.st_size,
+                              'mtime': stat.st_mtime, 'dir': entry.is_dir()})
+            details['files'] = files
+        except OSError:
+            pass
+        return details
+
     def stop(self):
         self.stop_requested.set()
         self.lifecycle = "stopping"
@@ -397,6 +572,9 @@ class Session:
                 self.start_error = None
                 self.fn_held = False
                 self.fn_locked = False
+                self.held_keys.clear()
+                self.held_counts.clear()
+                self.pin_low = {'G1': False, 'G13': False}
                 self.paused = False
             finally:
                 self.stop_requested.clear()
@@ -577,6 +755,115 @@ class Session:
             with (self.run / 'gui-inputs.jsonl').open('a', encoding='utf-8') as log:
                 log.write(json.dumps({'time': time.time(), 'key': 'fn', 'phase': phase}) + '\n')
             return {'accepted': True, 'key': 'fn', 'phase': phase, 'held': self.fn_held, 'locked': self.fn_locked}
+
+    def _log_key_phase(self, key, phase, **extra):
+        with (self.run / 'gui-inputs.jsonl').open('a', encoding='utf-8') as log:
+            record = {'time': time.time(), 'key': key, 'phase': phase}
+            record.update(extra)
+            log.write(json.dumps(record) + '\n')
+
+    def _pin_write(self, pin, low):
+        self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-pins',
+                             'value': f'{pin}={0 if low else 1}'})
+        self.pin_low[pin] = low
+
+    def _release_key_locked(self, key, log=True, reason=None):
+        if key not in self.held_keys:
+            return False
+        self.held_keys.discard(key)
+        self.held_counts.pop(key, None)
+        if key == 'fn':
+            if not self.fn_locked:
+                self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-fn', 'value': False})
+                self.fn_held = False
+        elif key == 'shutter':
+            if self.pin_low['G13']:
+                self._pin_write('G13', False)
+            if self.pin_low['G1'] and 'half-shutter' not in self.held_keys:
+                self._pin_write('G1', False)
+        elif key == 'half-shutter':
+            if self.pin_low['G1'] and 'shutter' not in self.held_keys:
+                self._pin_write('G1', False)
+        else:
+            prop, _down, up = INPUT_PROPERTIES[key]
+            self.qmp('qom-set', {'path': '/machine', 'property': prop, 'value': up})
+        if log:
+            extra = {'reason': reason} if reason else {}
+            self._log_key_phase(key, 'up', **extra)
+        return True
+
+    def _key_up_locked(self, key, log=True, reason=None):
+        if key not in self.held_keys:
+            return False
+        count = self.held_counts.get(key, 1)
+        if count > 1 and reason is None:
+            self.held_counts[key] = count - 1
+            if log:
+                self._log_key_phase(key, 'up', holders=count - 1)
+            return False
+        return self._release_key_locked(key, log=log, reason=reason)
+
+    def _key_down_locked(self, key, log=True):
+        if key in self.held_keys:
+            self.held_counts[key] = self.held_counts.get(key, 1) + 1
+            if log:
+                self._log_key_phase(key, 'down', holders=self.held_counts[key])
+            return False
+        if key == 'fn':
+            self.qmp('qom-set', {'path': '/machine', 'property': 'mcu-fn', 'value': True})
+            self.fn_held = True
+        elif key == 'half-shutter':
+            if not self.pin_low['G1']:
+                self._pin_write('G1', True)
+        elif key == 'shutter':
+            if not self.pin_low['G1']:
+                self._pin_write('G1', True)
+                time.sleep(.08)
+            if not self.pin_low['G13']:
+                self._pin_write('G13', True)
+        else:
+            prop, down, _up = INPUT_PROPERTIES[key]
+            for other in list(self.held_keys):
+                if other in INPUT_PROPERTIES and INPUT_PROPERTIES[other][0] == prop:
+                    self._release_key_locked(other, log=True, reason='replaced_by:' + key)
+            self.qmp('qom-set', {'path': '/machine', 'property': prop, 'value': down})
+        self.held_keys.add(key)
+        self.held_counts[key] = 1
+        if log:
+            self._log_key_phase(key, 'down')
+        return True
+
+    def _release_all_locked(self):
+        order = sorted(self.held_keys, key=lambda k: (k != 'shutter', k != 'half-shutter', k))
+        for key in order:
+            self._release_key_locked(key)
+
+    def set_key_phase(self, key, phase):
+        if key not in INPUT_KEYS:
+            raise ValueError('unsupported key')
+        if phase not in {'down', 'up'}:
+            raise ValueError('input phase must be down or up')
+        if not self.proc or self.proc.poll() is not None:
+            raise RuntimeError('QEMU is not running')
+        with self.lock:
+            if phase == 'down':
+                self._key_down_locked(key)
+            else:
+                self._key_up_locked(key)
+            return {'accepted': 1, 'key': key, 'phase': phase, 'held': sorted(self.held_keys)}
+
+    def hmp(self, command, cpu=0):
+        command = validate_hmp(command, cpu)
+        self._require_running()
+        output = self.qmp('human-monitor-command',
+                          {'cpu-index': cpu, 'command-line': command})
+        if not isinstance(output, str):
+            raise RuntimeError('unexpected HMP reply')
+        if self.run:
+            with (self.run / 'gui-inputs.jsonl').open('a', encoding='utf-8') as log:
+                log.write(json.dumps({'time': time.time(), 'kind': 'hmp',
+                                      'command': command, 'cpu': cpu}) + '\n')
+        return {'accepted': True, 'command': command, 'cpu': cpu, 'output': output}
 
     Z9LAB_PROPERTIES = ('primary-d980-single-frame-state', 'engine15e2-jpeg-state',
                         'engine152c-request-state', 'primary-d980-state')
@@ -780,10 +1067,15 @@ class Session:
         return {'row0': values[0], 'row2': values[1], 'row5': values[2]}
 
     def _capture_loop(self):
-        # 0 disables the snapshot entirely (see ZF_GUI_CAPTURE_INTERVAL).
+        # 0 disables capture entirely (see ZF_GUI_CAPTURE_INTERVAL).  Live files
+        # (scanout-live=, WebUI only) run at their own faster cadence; the QMP
+        # snapshot fallback keeps the original 0.333 s period.
         interval = float(os.environ.get('ZF_GUI_CAPTURE_INTERVAL', '0.333'))
+        live_interval = float(os.environ.get('ZF_GUI_LIVE_CAPTURE_INTERVAL', '0.1'))
+        live_sig = {}
         while not self.stop_capture.is_set() and self.proc and self.proc.poll() is None:
             began = time.monotonic()
+            loop_interval = interval
             try:
                 with self.lock:
                     now = time.monotonic()
@@ -793,17 +1085,58 @@ class Session:
                     else:
                         state = self.cache.get('state', {})
                         names = self.properties
-                    prefix = self.run / 'gui-frame'
-                    lcd_path = prefix.with_name(prefix.name + '.lcd.ppm')
-                    evf_path = prefix.with_name(prefix.name + '.evf.ppm')
-                    for path in (lcd_path, evf_path, prefix.with_name(prefix.name + '.json')):
-                        try: path.unlink()
-                        except FileNotFoundError: pass
-                    if interval > 0 and 'zf-panel-snapshot' in names:
+                    lcd = evf = b''
+                    live_notes = {}
+                    live_used = {'lcd': False, 'evf': False}
+                    if interval > 0 and self.run:
+                        for view in ('lcd', 'evf'):
+                            path = self.run / ('live.' + view)
+                            if not path.is_file():
+                                continue
+                            try:
+                                with path.open('rb') as stream:
+                                    header = stream.read(LIVE_HEADER)
+                            except OSError:
+                                continue
+                            meta = _parse_live_header(header)
+                            if meta is None:
+                                continue
+                            live_used[view] = True
+                            signature = (meta['seq'], meta['width'], meta['height'], meta['note'])
+                            if meta['seq'] & 1:
+                                # A writer is mid-update: keep the previous frame.
+                                png = live_sig.get(view + '_png', b'')
+                                live_notes[view] = live_sig.get(view + '_note', '')
+                            elif live_sig.get(view) == signature:
+                                png = live_sig.get(view + '_png', b'')
+                                live_notes[view] = meta['note']
+                            else:
+                                png, full = live_read(path)
+                                if full.get('unstable') or full.get('error'):
+                                    png = live_sig.get(view + '_png', b'')
+                                    live_notes[view] = live_sig.get(view + '_note', '')
+                                else:
+                                    live_sig[view] = signature
+                                    live_sig[view + '_png'] = png
+                                    live_sig[view + '_note'] = meta['note']
+                                    live_notes[view] = meta['note']
+                            if view == 'lcd':
+                                lcd = png
+                            else:
+                                evf = png
+                    if interval > 0 and 'zf-panel-snapshot' in names and not all(live_used.values()):
+                        prefix = self.run / 'gui-frame'
+                        lcd_path = prefix.with_name(prefix.name + '.lcd.ppm')
+                        evf_path = prefix.with_name(prefix.name + '.evf.ppm')
+                        for path in (lcd_path, evf_path, prefix.with_name(prefix.name + '.json')):
+                            try: path.unlink()
+                            except FileNotFoundError: pass
                         self.qmp('qom-set', {'path': '/machine', 'property': 'zf-panel-snapshot', 'value': str(prefix)})
-                    lcd = ppm_png(lcd_path) if lcd_path.exists() else b''
-                    evf = ppm_png(evf_path) if evf_path.exists() else b''
-                    if interval > 0 and not lcd:
+                        if not live_used['lcd']:
+                            lcd = ppm_png(lcd_path) if lcd_path.exists() else b''
+                        if not live_used['evf']:
+                            evf = ppm_png(evf_path) if evf_path.exists() else b''
+                    if interval > 0 and not live_used['lcd'] and not lcd:
                         ppm = self.run / 'gui-screen.ppm'
                         self.qmp('screendump', {'filename': str(ppm)})
                         lcd = ppm_png(ppm) if ppm.exists() else b''
@@ -815,20 +1148,49 @@ class Session:
                         self.cache = {'status': state.get('status', {}), 'state': state,
                                       'lcd': fresh_lcd, 'evf': fresh_evf,
                                       'native_lcd': fresh_lcd, 'native_evf': fresh_evf,
+                                      'live_notes': live_notes,
                                       'test_input': False,
                                       'toplcd': state.get('zf-toplcd-text') or state.get('zf-toplcd-state'),
                                       'updated': time.time(), 'frame_version': version}
+                    if interval > 0 and all(live_used.values()):
+                        if live_interval > 0:
+                            loop_interval = min(interval, live_interval)
             except Exception as exc:
                 with self.lock:
                     self.cache = {'status': 'capture-error', 'error': repr(exc), 'updated': time.time(),
                                   'frame_version': int(self.cache.get('frame_version', 0))}
-            time.sleep(max(0, interval - (time.monotonic() - began)) if interval > 0 else 1.0)
+            time.sleep(max(0, loop_interval - (time.monotonic() - began)) if loop_interval > 0 else 1.0)
 
-    def press(self, key, repeat=1, interval=.26):
-        allowed = {'menu', 'up', 'down', 'left', 'right', 'ok', 'play', 'delete', 'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie', 'display-mode', 'fn', 'half-shutter', 'shutter'}
-        if key not in allowed: raise ValueError('unsupported key')
+    def press(self, key, repeat=1, interval=.26, phase=None, seconds=None):
+        if key not in INPUT_KEYS: raise ValueError('unsupported key')
+        if phase is not None:
+            if seconds is not None:
+                raise ValueError('phase and seconds cannot be combined')
+            if int(repeat) != 1:
+                raise ValueError('phase does not combine with repeat')
+            return self.set_key_phase(key, phase)
+        if seconds is not None:
+            message = f'seconds must be a number above 0 and at most {MAX_HOLD_SECONDS}'
+            if isinstance(seconds, bool):
+                raise ValueError(message)
+            try:
+                hold = float(seconds)
+            except (TypeError, ValueError):
+                raise ValueError(message) from None
+            if not (0 < hold <= MAX_HOLD_SECONDS):
+                raise ValueError(message)
+            if int(repeat) != 1:
+                raise ValueError('seconds does not combine with repeat')
+            self.set_key_phase(key, 'down')
+            try:
+                time.sleep(hold)
+            finally:
+                self.set_key_phase(key, 'up')
+            return {'accepted': 1, 'key': key, 'seconds': hold}
         if not self.proc or self.proc.poll() is not None: raise RuntimeError('QEMU is not running')
         with self.lock:
+            if getattr(self, 'held_keys', None):
+                self._release_all_locked()
             for index in range(max(1, min(int(repeat), 200))):
                 if key == 'fn':
                     # Legacy /api/input callers still get a momentary Fn,
@@ -855,6 +1217,9 @@ class Session:
                 with (self.run / 'gui-inputs.jsonl').open('a', encoding='utf-8') as log:
                     log.write(json.dumps({'time': time.time(), 'key': key, 'repeat_index': index + 1}) + '\n')
                 if index + 1 < repeat: time.sleep(max(.03, min(float(interval), 2)))
+            if key in PIN_KEYS and hasattr(self, 'pin_low'):
+                self.pin_low['G1'] = False
+                self.pin_low['G13'] = False
         return {'accepted': repeat, 'key': key}
 
 def b64(data): return base64.b64encode(data).decode() if data else None
@@ -880,6 +1245,78 @@ def ppm_png(path):
     scan = b''.join(b'\0' + raw[y * width * 3:(y + 1) * width * 3] for y in range(height))
     ihdr = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
     return b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', ihdr) + png_chunk(b'IDAT', zlib.compress(scan, 1)) + png_chunk(b'IEND', b'')
+
+def blank_png(width, height):
+    raw = (b'\0' + b'\0' * (width * 3)) * height
+    ihdr = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', ihdr) +
+            png_chunk(b'IDAT', zlib.compress(raw, 6)) + png_chunk(b'IEND', b''))
+
+LIVE_MAGIC = b'Z63LIVE1'
+LIVE_HEADER = 4096
+LIVE_READ_RETRIES = 4
+
+def _parse_live_header(header):
+    if len(header) < 256 or header[:8] != LIVE_MAGIC:
+        return None
+    _hb, capacity, seq, width, height, frames, host_ns, note = struct.unpack_from(
+        '<IIQIIQq200s', header, 8)
+    return {'seq': seq, 'width': width, 'height': height, 'frames': frames,
+            'host_ns': host_ns, 'capacity': capacity,
+            'note': note.split(b'\0', 1)[0].decode('utf-8', 'replace')}
+
+def live_read(path):
+    """Decode one stable Z63LIVE1 frame to RGB PNG; returns (png, meta).
+
+    Follows the file's seqlock (odd seq while a write is in progress; seq must
+    be unchanged after the pixels were read).  A torn read is retried; if all
+    retries fail, meta['unstable'] is set so the caller keeps its previous
+    frame (or falls back to the QMP snapshot).  An empty png with a note means
+    the model reported that the output is inactive or refused.
+    """
+    last_error = None
+    for _ in range(LIVE_READ_RETRIES):
+        try:
+            with path.open('rb') as stream:
+                header = stream.read(LIVE_HEADER)
+                meta = _parse_live_header(header)
+                if meta is None:
+                    return b'', {'error': 'not a Z63LIVE1 file'}
+                seq = meta['seq']
+                if seq & 1:
+                    continue
+                width, height = meta['width'], meta['height']
+                if meta['note']:
+                    if 0 < width <= 4096 and 0 < height <= 4096:
+                        return blank_png(width, height), meta
+                    return b'', meta
+                if width <= 0 or height <= 0 or width > 4096 or height > 4096:
+                    return b'', meta
+                size = width * height * 4
+                if size > meta['capacity'] or size > 64 * 1024 * 1024:
+                    meta['error'] = 'frame exceeds capacity'
+                    return b'', meta
+                pixels = stream.read(size)
+                if len(pixels) != size:
+                    continue
+                stream.seek(0)
+                header2 = stream.read(LIVE_HEADER)
+            meta2 = _parse_live_header(header2)
+            if meta2 is None or meta2['seq'] != seq or (meta2['seq'] & 1):
+                continue
+        except OSError as exc:
+            return b'', {'error': repr(exc)}
+        # Z63LIVE1 rows hold little-endian u32 0x00RRGGBB: bytes B,G,R,0.
+        rgb = bytearray(width * height * 3)
+        rgb[0::3] = pixels[2::4]
+        rgb[1::3] = pixels[1::4]
+        rgb[2::3] = pixels[0::4]
+        scan = b''.join(b'\0' + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))
+        ihdr = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+        png = (b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', ihdr) +
+               png_chunk(b'IDAT', zlib.compress(scan, 1)) + png_chunk(b'IEND', b''))
+        return png, meta
+    return b'', {'unstable': True, 'error': last_error}
 
 S = None
 HTML = ''
@@ -1077,7 +1514,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/state':
             self.out(S.snapshot())
             return
+        if path == '/api/run':
+            self.out(S.run_details())
+            return
         if path == '/api/log':
+            if 'source' in query or 'offset' in query or query.get('format') == ['json']:
+                source = (query.get('source') or ['qemu'])[0]
+                try:
+                    offset = int((query.get('offset') or ['-1'])[0], 0)
+                    limit = int((query.get('limit') or ['32768'])[0], 0)
+                except ValueError as exc:
+                    raise ValueError('日志 offset/limit 必须为整数') from exc
+                self.out(S.log_chunk(source, offset, limit))
+                return
             raw = S.logs().encode()
             self.send_response(200)
             self.send_header('Cache-Control', 'no-store')
@@ -1181,10 +1630,20 @@ class Handler(BaseHTTPRequestHandler):
             self.out({'status': 'stopped'})
             return
         if path == '/api/input':
-            self.out(S.press(body.get('key'), body.get('repeat', 1), body.get('interval', .26)))
+            kwargs = {}
+            if 'phase' in body:
+                kwargs['phase'] = body.get('phase')
+            if 'seconds' in body:
+                kwargs['seconds'] = body.get('seconds')
+            self.out(S.press(body.get('key'), body.get('repeat', 1), body.get('interval', .26), **kwargs))
             return
         if path == '/api/control':
             self.out(S.control(body))
+            return
+        if path == '/api/hmp':
+            if not isinstance(body, dict):
+                raise ValueError('JSON body must be an object')
+            self.out(S.hmp(body.get('command'), body.get('cpu', 0)))
             return
         self.send_error(404)
 
@@ -1213,9 +1672,7 @@ class DemoSession:
     The card endpoints expose one clearly synthetic JPEG capture so the DCIM
     listing, inline preview and ZIP export can be tried without a card image.
     """
-    KEYS = frozenset({'menu', 'up', 'down', 'left', 'right', 'ok', 'play', 'delete',
-                      'ae-af-lock', 'i', 'zoom-in', 'zoom-out', 'disp', 'movie',
-                      'display-mode', 'fn', 'half-shutter', 'shutter'})
+    KEYS = INPUT_KEYS
     CAPTURE_PATH = 'DCIM/DSC_0001.JPG'
     MODE_LEVERS = {'photo': 'idle', 'video': 'pos1', 'monochrome': 'pos2'}
     EXPOSURE_MODES = {'M': '0', 'A': '950', 'S': '1837', 'P': '2739', 'AUTO': '3600'}
@@ -1227,6 +1684,8 @@ class DemoSession:
         self.eye_near = False
         self.fn_held = False
         self.fn_locked = False
+        self.held_keys = set()
+        self.held_counts = {}
         self.lens_settings = dict(lens.DEFAULT)
         self.frame_png = make_test_chart_png(1024, 682)
         self.frame_version = 1
@@ -1248,6 +1707,60 @@ class DemoSession:
     def logs(self):
         return ('web --dry-run：离线演示会话，未连接 QEMU，也没有读取任何固件或真实卡片文件；'
                 'DCIM 列表与导出中只有一张合成 JPEG。')
+
+    def log_chunk(self, source, offset, limit):
+        if source not in ('qemu', 'inputs', 'serial'):
+            raise ValueError('日志源必须是 qemu、inputs 或 serial')
+        if offset < -1 or limit < 1 or limit > 262144:
+            raise ValueError('日志偏移/长度无效')
+        text = {'qemu': self.logs(),
+                'inputs': '{"time":0,"demo":true,"input":"none"}\n',
+                'serial': ''}[source].encode('utf-8')
+        size = len(text)
+        reset = False
+        if offset == -1:
+            start = max(0, size - limit)
+            reset = True
+        elif offset > size:
+            start = 0
+            reset = True
+        else:
+            start = offset
+        if 0 < start < size:
+            skip = 0
+            while start + skip < size and skip < 4 and (text[start + skip] & 0xC0) == 0x80:
+                skip += 1
+            start += skip
+        raw = text[start:start + limit]
+        while raw:
+            try:
+                decoded = raw.decode('utf-8')
+                break
+            except UnicodeDecodeError as exc:
+                if exc.reason == 'unexpected end of data' and start + len(raw) < size:
+                    lead = raw[exc.start]
+                    expected = (2 if lead & 0xE0 == 0xC0 else
+                                3 if lead & 0xF0 == 0xE0 else
+                                4 if lead & 0xF8 == 0xF0 else 1)
+                    need = expected - (len(raw) - exc.start)
+                    if need > 0:
+                        more = text[start + len(raw):start + len(raw) + min(need, size - (start + len(raw)))]
+                        if more:
+                            raw += more
+                            continue
+                decoded = raw.decode('utf-8', errors='replace')
+                break
+        else:
+            decoded = ''
+        return {'source': source, 'offset': start, 'next': start + len(raw),
+                'size': size, 'reset': reset, 'exists': True,
+                'data': decoded, 'eof': start + len(raw) >= size}
+
+
+    def run_details(self):
+        return {'demo': True, 'run': None, 'running': not self.paused,
+                'pid': None, 'manifest': None, 'files': [],
+                'note': '离线演示会话：未启动 QEMU，无 run 目录'}
 
     def frame(self, view='lcd'):
         if view not in {'lcd', 'evf'}:
@@ -1324,9 +1837,50 @@ class DemoSession:
     def restart(self):
         return {'accepted': True, 'restarted': True, 'pending': True}
 
-    def press(self, key, repeat=1, interval=.26):
+    def hmp(self, command, cpu=0):
+        command = validate_hmp(command, cpu)
+        return {'accepted': True, 'command': command, 'cpu': cpu,
+                'output': 'dry-run: read-only HMP is not connected to QEMU', 'demo': True}
+
+    def press(self, key, repeat=1, interval=.26, phase=None, seconds=None):
         if key not in self.KEYS:
             raise ValueError('unsupported key')
+        if phase is not None:
+            if seconds is not None:
+                raise ValueError('phase and seconds cannot be combined')
+            if phase not in {'down', 'up'}:
+                raise ValueError('input phase must be down or up')
+            if int(repeat) != 1:
+                raise ValueError('phase does not combine with repeat')
+            if phase == 'down':
+                self.held_counts[key] = self.held_counts.get(key, 0) + 1
+                self.held_keys.add(key)
+                if key == 'fn':
+                    self.fn_held = True
+            else:
+                count = self.held_counts.get(key, 0)
+                if count > 1:
+                    self.held_counts[key] = count - 1
+                elif count == 1:
+                    self.held_counts.pop(key, None)
+                    self.held_keys.discard(key)
+                    if key == 'fn' and not self.fn_locked:
+                        self.fn_held = False
+            return {'accepted': 1, 'key': key, 'phase': phase,
+                    'held': sorted(self.held_keys), 'demo': True}
+        if seconds is not None:
+            message = f'seconds must be a number above 0 and at most {MAX_HOLD_SECONDS}'
+            if isinstance(seconds, bool):
+                raise ValueError(message)
+            try:
+                hold = float(seconds)
+            except (TypeError, ValueError):
+                raise ValueError(message) from None
+            if not (0 < hold <= MAX_HOLD_SECONDS):
+                raise ValueError(message)
+            if int(repeat) != 1:
+                raise ValueError('seconds does not combine with repeat')
+            return {'accepted': 1, 'key': key, 'seconds': hold, 'demo': True}
         return {'accepted': repeat, 'key': key, 'demo': True}
 
     def control(self, body):
@@ -1413,6 +1967,7 @@ def serve(port=8766, dry_run=False):
     else:
         if S is None:
             raise RuntimeError('configure() must be called before serve()')
+        os.environ['ZF_GUI_SCANOUT_LIVE'] = '1'
         S.reset_test_input(restart=False)
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     def stop(*_):

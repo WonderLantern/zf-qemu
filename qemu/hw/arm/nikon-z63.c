@@ -385,6 +385,21 @@ static const hwaddr z63_dspmem_more[] = {
 #define Z63_LI_DTB_ADDR     0x0A08000000ULL  /* 32 MiB up, 2 MiB aligned */
 #define Z63_LI_DTB_RESERVE  0x40000          /* room for the patched tree */
 #define Z63_LI_INITRD_ADDR  0x0A09000000ULL  /* above the device tree */
+/*
+ * The firmware's own LI staging layout, observed in this model (2027-01-01):
+ * Image at 0xa07800000 (same as Z63_LI_KERNEL_ADDR), raw member-2 DTB at
+ * 0xa07e51808, gzip initrd at 0xa07e56000; at Linux entry it passes
+ * x0 = raw DTB, x1 = cmdline "... initrd=0xa07e56000,0x14293c6".
+ * The raw DTB has console = "disabled" in nikon,nkj-uart, which clears the
+ * driver's console flag; patching that value to a same-length non-"disabled"
+ * string once the firmware has staged the DTB enables ttyS0 as the console
+ * (verified with a diagnostic guest-RAM patch: serial.log shows the full
+ * boot log).  Not confirmed on real hardware.
+ */
+#define Z63_ZF_STAGED_DTB_ADDR        0x0A07E51808ULL
+#define Z63_ZF_STAGED_DTB_CONSOLE_OFF 0x5DC
+#define Z63_ZF_DTB_PATCH_POLL_NS      (10 * 1000 * 1000LL)
+#define Z63_ZF_DTB_PATCH_TIMEOUT_NS   (10LL * 1000 * 1000 * 1000)
 #define Z63_LI_BLOCK_SHIFT  11               /* container blocks are 0x800 */
 
 /*
@@ -914,6 +929,8 @@ typedef struct NikonZ63State {
     char *mcu_rtc;               /* the MCU's calendar at power-on */
     char *power_off;             /* power-hold dropped: shutdown|continue */
     QEMUTimer *li_wait_timer;
+    QEMUTimer *zf_dtb_patch_timer;
+    int64_t zf_dtb_patch_deadline;
     Z63Hdmi hdmi;              /* HDMI transmitter, 0x15496000 */
     Z63Usb usb;                /* DWC3 USB device, 0x17880000 */
     Z63UsbHost *usbhost;       /* the host on its port, nikon-z63-usbhost.h */
@@ -4231,11 +4248,66 @@ static void z63_li_wait_tick(void *opaque)
     z63_cpu3_handoff(s, machine->smp.cpus);
 }
 
+/*
+ * Poll the firmware's staged DTB at Z63_ZF_STAGED_DTB_ADDR and change its
+ * nikon,nkj-uart console value from "disabled" to "enabled1" (same length,
+ * FDT layout untouched) only once the property actually reads "disabled".
+ * The firmware copies the DTB in 0x800-byte chunks, so its magic can be
+ * visible before the console string has been copied; stopping on the magic
+ * alone would miss the patch.  Keep polling until the value is present or
+ * the 10 s deadline expires, and log both outcomes.  This is a model-side
+ * workaround for the firmware's raw DTB, verified by a diagnostic
+ * guest-RAM patch.
+ */
+static void z63_zf_dtb_patch_tick(void *opaque)
+{
+    NikonZ63State *s = opaque;
+    uint8_t magic[4];
+    uint8_t val[9];
+    bool magic_ok;
+
+    cpu_physical_memory_read(Z63_ZF_STAGED_DTB_ADDR, magic, sizeof(magic));
+    magic_ok = memcmp(magic, "\xd0\x0d\xfe\xed", 4) == 0;
+    if (magic_ok) {
+        cpu_physical_memory_read(Z63_ZF_STAGED_DTB_ADDR +
+                                 Z63_ZF_STAGED_DTB_CONSOLE_OFF, val, 9);
+        if (memcmp(val, "disabled", 8) == 0 && val[8] == 0) {
+            memcpy(val, "enabled1", 8);
+            cpu_physical_memory_write(Z63_ZF_STAGED_DTB_ADDR +
+                                      Z63_ZF_STAGED_DTB_CONSOLE_OFF, val, 9);
+            error_report("ZF_LI_BOOT: firmware-staged DTB at 0x%" PRIx64
+                         " has console=\"disabled\"; changed it to "
+                         "\"enabled1\" so nkj_uart registers ttyS0 as console.",
+                         (uint64_t)Z63_ZF_STAGED_DTB_ADDR);
+            return;
+        }
+    }
+    if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) >= s->zf_dtb_patch_deadline) {
+        error_report("ZF_LI_BOOT: timed out waiting for firmware-staged DTB "
+                     "console=\"disabled\" at 0x%" PRIx64 " (magic %s); "
+                     "ttyS0 serial console stays disabled.",
+                     (uint64_t)Z63_ZF_STAGED_DTB_ADDR,
+                     magic_ok ? "present" : "absent");
+        return;
+    }
+    timer_mod(s->zf_dtb_patch_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + Z63_ZF_DTB_PATCH_POLL_NS);
+}
+
 static void z63_machine_reset(MachineState *machine, ResetType type)
 {
     NikonZ63State *s = NIKON_Z63(machine);
 
     qemu_devices_reset(type);
+
+    if (!s->zf_dtb_patch_timer) {
+        s->zf_dtb_patch_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                             z63_zf_dtb_patch_tick, s);
+    }
+    s->zf_dtb_patch_deadline = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                               Z63_ZF_DTB_PATCH_TIMEOUT_NS;
+    timer_mod(s->zf_dtb_patch_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + Z63_ZF_DTB_PATCH_POLL_NS);
     if (!(s->li_ready && s->cpu3_entry != 0 && machine->smp.cpus > 3)) {
         return;
     }
@@ -5198,10 +5270,6 @@ static void z63_init(MachineState *machine)
     /* A synthetic lens on serial instance 3 and pins 41/58, powered and
      * detected through the real MCU when there is one (nikon-z63-lens.h). */
     if (s->lens_on) {
-        if (object_dynamic_cast(OBJECT(s), MACHINE_TYPE_NAME("nikon-zf")) &&
-            !s->lens.zf_profile.enabled) {
-            s->lens.zf_profile = (ZfLensProfile) { true, 50, 100 };
-        }
         if (s->sio.kick[Z63_LENS_SIO]) {
             error_report("lens=on: serial instance %u already has a peer",
                          Z63_LENS_SIO);
@@ -7064,38 +7132,79 @@ static char *zf_prop_get_lens_state(Object *obj, Error **errp)
         error_setg(errp, "zf-lens-state requires Zf"); return NULL;
     }
     NikonZ63State *s = NIKON_Z63(obj);
-    ZfLensProfile p = s->lens.zf_profile.enabled ? s->lens.zf_profile :
-                      (ZfLensProfile) { true, 50, 100 };
-    unsigned focal_code = zf_lens_focal_code(p.focal_mm);
-    return g_strdup_printf("{\"enabled\":%s,\"focal_length_mm\":%u,"
-        "\"aperture_x100\":%u,\"aperture\":%.2f,\"iris\":\"fixed\","
-        "\"focal_code\":%u,\"encoded_focal_mm\":%.3f,\"aperture_code\":%u,"
-        "\"profile_frames\":%" PRIu64 ",\"status\":\"%s\","
-        "\"experimental\":true,\"native_zf_transport\":\"unverified\"}",
-        s->lens_on ? "true" : "false", p.focal_mm, p.aperture_x100,
-        p.aperture_x100 / 100.0, focal_code,
-        5 * pow(2, focal_code / 24.0), zf_lens_aperture_code(p.aperture_x100),
-        s->lens.profile_frames, s->lens_on ? "synthetic-peer" : "off");
+    bool custom = s->lens.zf_profile.enabled;
+    bool non_cpu = s->lens.non_cpu;
+    ZfLensProfile p = custom ? s->lens.zf_profile :
+                      (ZfLensProfile) { false, ZF_LENS_DEFAULT_FOCAL_MM,
+                                        ZF_LENS_DEFAULT_APERTURE_X100 };
+    unsigned focal_code = non_cpu ? 0 : zf_lens_focal_code(p.focal_mm);
+    unsigned min_code = non_cpu ? 0 : custom ? focal_code :
+                        ZF_LENS_DEFAULT_FOCAL_MIN_CODE;
+    unsigned max_code = non_cpu ? 0 : custom ? focal_code :
+                        ZF_LENS_DEFAULT_FOCAL_MAX_CODE;
+    unsigned aperture_code = non_cpu ? 0 : zf_lens_aperture_code(p.aperture_x100);
+    const char *mode = non_cpu ? "non-cpu" : custom ? "custom" : "default";
+    const char *status = !s->lens_on ? "off" :
+                         non_cpu ? "non-cpu" : "synthetic-peer";
+    return g_strdup_printf("{\"enabled\":%s,\"mode\":\"%s\",\"focal_length_mm\":%u,"
+        "\"aperture_x100\":%u,\"aperture\":%.2f,\"iris\":\"%s\","
+        "\"focal_code\":%u,\"encoded_focal_mm\":%.3f,"
+        "\"focal_min_code\":%u,\"focal_max_code\":%u,"
+        "\"focal_min_mm\":%u,\"focal_max_mm\":%u,"
+        "\"aperture_code\":%u,\"profile_frames\":%" PRIu64 ","
+        "\"status\":\"%s\",\"experimental\":true,"
+        "\"native_zf_transport\":\"unverified\"}",
+        s->lens_on ? "true" : "false", mode,
+        non_cpu ? 0 : p.focal_mm, non_cpu ? 0 : p.aperture_x100,
+        non_cpu ? 0.0 : p.aperture_x100 / 100.0,
+        non_cpu ? "non-cpu" : "fixed",
+        focal_code, non_cpu ? 0.0 : 5 * pow(2, focal_code / 24.0),
+        min_code, max_code,
+        non_cpu ? 0 : (custom ? p.focal_mm : ZF_LENS_DEFAULT_FOCAL_MIN_MM),
+        non_cpu ? 0 : (custom ? p.focal_mm : ZF_LENS_DEFAULT_FOCAL_MAX_MM),
+        aperture_code, s->lens.profile_frames, status);
 }
 
 static char *zf_prop_get_lens_settings(Object *obj, Error **errp)
 {
-    ZfLensProfile *p = &NIKON_Z63(obj)->lens.zf_profile;
+    NikonZ63State *s = NIKON_Z63(obj);
+    ZfLensProfile *p = &s->lens.zf_profile;
+
+    if (s->lens.non_cpu) {
+        return g_strdup("noncpu");
+    }
     return p->enabled ? g_strdup_printf("%u:%u", p->focal_mm, p->aperture_x100)
-                      : g_strdup("50:100");
+                      : g_strdup("default");
 }
 
 static void zf_prop_set_lens_settings(Object *obj, const char *value, Error **errp)
 {
+    NikonZ63State *s = NIKON_Z63(obj);
+    ZfLensProfile *p = &s->lens.zf_profile;
     unsigned focal, aperture;
     char extra;
-    if (sscanf(value, "%u:%u%c", &focal, &aperture, &extra) != 2 ||
-        !zf_lens_profile_valid(focal, aperture)) {
-        error_setg(errp, "zf-lens-settings: expected focal_mm:aperture_x100; "
-                   "integer focal 6..1200 and a supported aperture f/1..f/16");
+
+    if (!g_strcmp0(value, "default")) {
+        *p = (ZfLensProfile) { false, ZF_LENS_DEFAULT_FOCAL_MM,
+                               ZF_LENS_DEFAULT_APERTURE_X100 };
+        s->lens.non_cpu = false;
         return;
     }
-    NIKON_Z63(obj)->lens.zf_profile = (ZfLensProfile) { true, focal, aperture };
+    if (!g_strcmp0(value, "noncpu")) {
+        *p = (ZfLensProfile) { false, ZF_LENS_DEFAULT_FOCAL_MM,
+                               ZF_LENS_DEFAULT_APERTURE_X100 };
+        s->lens.non_cpu = true;
+        return;
+    }
+    if (sscanf(value, "%u:%u%c", &focal, &aperture, &extra) != 2 ||
+        !zf_lens_profile_valid(focal, aperture)) {
+        error_setg(errp, "zf-lens-settings: expected default, noncpu, or "
+                   "focal_mm:aperture_x100; integer focal 6..1200 and a "
+                   "supported aperture f/1..f/16");
+        return;
+    }
+    *p = (ZfLensProfile) { true, focal, aperture };
+    s->lens.non_cpu = false;
 }
 
 static char *zf_prop_get_toplcd_state(Object *obj, Error **errp)
@@ -7806,13 +7915,17 @@ static void z63_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "zf-lens-state",
                                   zf_prop_get_lens_state, NULL);
     object_class_property_set_description(oc, "zf-lens-state",
-        "Read-only experimental Zf synthetic lens settings and wire counters; the reused "
-        "serial peer is not a hardware-qualified Zf lens protocol model");
+        "Read-only experimental Zf synthetic lens mode/settings and wire counters "
+        "(default built-in 10-1000mm f/1, custom fixed prime, or non-cpu mute "
+        "simulation); the reused serial peer is not a hardware-qualified Zf "
+        "lens protocol model");
     object_class_property_add_str(oc, "zf-lens-settings",
                                   zf_prop_get_lens_settings, zf_prop_set_lens_settings);
     object_class_property_set_description(oc, "zf-lens-settings",
-        "Experimental fixed-iris synthetic lens input focal_mm:aperture_x100; "
-        "default 50:100; takes effect on subsequent native lens-data requests");
+        "Experimental synthetic lens input: default (leave the built-in "
+        "10-1000mm f/1 replies), noncpu (lens present with no CPU data "
+        "replies), or focal_mm:aperture_x100 (fixed focal/fixed iris); "
+        "takes effect on subsequent native lens-data requests");
     object_class_property_add_str(oc, "zf-toplcd-state", zf_prop_get_toplcd_state, NULL);
     object_class_property_set_description(oc, "zf-toplcd-state",
         "Read-only Zf SPI2 segment RAM, two digits/one decimal/unknown auxiliary bit and CS/DISP; no value injection");

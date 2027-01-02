@@ -150,7 +150,9 @@ static const Z63LensReply z63_lens_replies[] = {
      * +0x19, field 512) are read unsigned, Av x 12, and f/1 is their 0;
      * the f-number table (0x4185b8b0, f x 100 from Av -2) starts at f/0.5
      * but a byte cannot reach below index 12. */
-    { 0x2870, 26, { [4 + 0x10] = 80, [4 + 0x14] = 24, [4 + 0x15] = 183 } },
+    { 0x2870, 26, { [4 + 0x10] = ZF_LENS_DEFAULT_FOCAL_CODE,
+                    [4 + 0x14] = ZF_LENS_DEFAULT_FOCAL_MIN_CODE,
+                    [4 + 0x15] = ZF_LENS_DEFAULT_FOCAL_MAX_CODE } },
 };
 
 #define Z63_LENS_USER_MAX   32      /* lens-replies= entries */
@@ -164,6 +166,7 @@ typedef struct Z63Lens {
     Z63ExtInt *extint;
     Z63Stm32 *mcu;                  /* NULL: always on the mount, powered */
     bool enabled;
+    bool non_cpu;                   /* lens present, no CPU data replies */
     bool powered, awake, req;
     bool rdy;                       /* pin 41: true = high, not ready */
     QEMUTimer *word_timer, *rdy_timer;
@@ -316,26 +319,30 @@ static void z63_lens_data(Z63Lens *l, unsigned len)
     const Z63LensReply *r = NULL;
     uint8_t sum = 0;
 
-    for (size_t i = 0; i < ARRAY_SIZE(z63_lens_replies); i++) {
-        if (z63_lens_replies[i].code == l->code) {
-            r = &z63_lens_replies[i];
+    if (!l->non_cpu) {
+        for (size_t i = 0; i < ARRAY_SIZE(z63_lens_replies); i++) {
+            if (z63_lens_replies[i].code == l->code) {
+                r = &z63_lens_replies[i];
+            }
         }
-    }
-    for (unsigned i = 0; i < l->n_user; i++) {
-        if (l->user[i].code == l->code) {
-            r = &l->user[i];
+        for (unsigned i = 0; i < l->n_user; i++) {
+            if (l->user[i].code == l->code) {
+                r = &l->user[i];
+            }
         }
     }
     l->len = MIN(MAX(len, 2u), (unsigned)Z63_LENS_BLOCK_MAX);
     memset(l->in, 0, l->len);
     memset(l->out, 0, l->len);
-    l->in[0] = 0x55;
-    if (r) {
-        memcpy(l->in + 1, r->bytes, MIN(r->len, l->len - 2));
-    }
-    if (zf_lens_profile_reply(&l->zf_profile, l->code,
-                              l->in + 1, l->len - 2)) {
-        l->profile_frames++;
+    if (!l->non_cpu) {
+        l->in[0] = 0x55;
+        if (r) {
+            memcpy(l->in + 1, r->bytes, MIN(r->len, l->len - 2));
+        }
+        if (zf_lens_profile_reply(&l->zf_profile, l->code,
+                                  l->in + 1, l->len - 2)) {
+            l->profile_frames++;
+        }
     }
     for (unsigned i = 0; i < l->len - 1; i++) {
         sum += l->in[i];
@@ -390,7 +397,8 @@ static uint16_t z63_lens_word(void *opaque, unsigned inst, uint16_t word)
             sum += l->out[i];
         }
         l->frames++;
-        z63_lens_log(l, l->out[0] != 0x55 || sum ? " (bad block)" :
+        z63_lens_log(l, l->non_cpu ? " (non-cpu)" :
+                        l->out[0] != 0x55 || sum ? " (bad block)" :
                         l->dphase > 1 ? " (phase 2)" : "");
         l->phase = Z63_LENS_IDLE;
         z63_lens_pulse(l, Z63_LENS_DONE_NS);
@@ -489,9 +497,11 @@ static void z63_lens_init(Z63Lens *l, Z63Sio *sio, Z63ExtInt *extint,
     l->rdy = false;
     z63_lens_set_rdy(l, true);
     z63_lens_power(l);
-    error_report("Z63_LENS: a synthetic lens on serial instance %u, ready on "
-                 "EXT_INT_%u, request on GPIO port 4 bit %u -- declared "
-                 "replies, see nikon-z63-lens.h (-machine lens=on)",
+    error_report("Z63_LENS: %s on serial instance %u, ready on EXT_INT_%u, "
+                 "request on GPIO port 4 bit %u -- declared replies, see "
+                 "nikon-z63-lens.h (-machine lens=on)",
+                 l->non_cpu ? "a non-CPU lens simulation (no CPU data replies)"
+                            : "a synthetic lens",
                  Z63_LENS_SIO, Z63_LENS_RDY_LINE, Z63_LENS_REQ_BIT);
 }
 

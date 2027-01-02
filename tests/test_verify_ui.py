@@ -1,5 +1,6 @@
 """Offline checks for tools/verify_ui.py against a synthetic loopback WebUI."""
 import http.server
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -57,6 +58,37 @@ class FakeSession:
     def frame(self, view):
         with self.lock:
             tag = (view + ('-menu' if self.menu else '')).encode()
+            return fake_png(16, 16, tag)
+
+
+class SequenceFakeSession(FakeSession):
+    """Changing LCD frames to exercise per-attempt MENU return capture."""
+
+    def __init__(self):
+        super().__init__()
+        self.menu_presses = 0
+        self.attempt1_fetches = 0
+        self.attempt2_fetches = 0
+
+    def on_menu(self):
+        self.menu_presses += 1
+
+    def frame(self, view):
+        with self.lock:
+            if view == 'evf':
+                return fake_png(16, 16, b'evf')
+            if self.menu_presses == 0:
+                tag = b'lcd'
+            elif self.menu_presses == 1:
+                tag = b'lcd-menu'
+            elif self.menu_presses == 2:
+                self.attempt1_fetches += 1
+                tag = b'lcd-extra-a' if self.attempt1_fetches <= 2 else b'lcd-extra-b'
+            elif self.menu_presses == 3:
+                self.attempt2_fetches += 1
+                tag = b'lcd' if self.attempt2_fetches == 1 else b'lcd-after-match'
+            else:
+                tag = b'lcd-after-match'
             return fake_png(16, 16, tag)
 
 
@@ -122,6 +154,8 @@ class FakeHandler(http.server.BaseHTTPRequestHandler):
                 return
             with fake.lock:
                 fake.menu = not fake.menu
+                if hasattr(fake, 'on_menu'):
+                    fake.on_menu()
             self._json({'accepted': 1, 'key': 'menu'})
         else:
             self._json({'error': 'not found'}, 404)
@@ -177,6 +211,41 @@ class VerifyUiTests(unittest.TestCase):
                 self.assertTrue(saved['passed'])
                 self.assertFalse(fake.paused)
                 self.assertFalse(fake.menu)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_menu_return_records_attempts_and_saves_matched_frame(self):
+        fake = SequenceFakeSession()
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), FakeHandler)
+        server.fake = fake
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / 'menu-sequence'
+                report = verify_ui.verify('http://127.0.0.1:%d' % server.server_address[1], output,
+                                          menu=True, timeout=3, frame_timeout=2,
+                                          menu_timeout=0.35, settle=0, poll=0.05)
+                self.assertTrue(report['passed'], report)
+                attempts = report.get('menu_return_attempts')
+                self.assertIsNotNone(attempts, 'menu_return_attempts missing')
+                self.assertEqual([item['attempt'] for item in attempts], [1, 2])
+                self.assertTrue(attempts[0]['timed_out'])
+                self.assertIsNone(attempts[0]['matched_hash'])
+                extra_a = hashlib.sha256(fake_png(16, 16, b'lcd-extra-a')).hexdigest()
+                extra_b = hashlib.sha256(fake_png(16, 16, b'lcd-extra-b')).hexdigest()
+                self.assertIn(extra_a, attempts[0]['hashes'])
+                self.assertIn(extra_b, attempts[0]['hashes'])
+                self.assertFalse(attempts[1]['timed_out'])
+                returned = (output / 'returned.png').read_bytes()
+                returned_sha = hashlib.sha256(returned).hexdigest()
+                self.assertEqual(returned_sha, attempts[1]['matched_hash'])
+                self.assertIn(returned_sha[:16], report['menu_reference_hashes'])
+                checks = {item['name']: item for item in report['checks']}
+                self.assertIn('returned_frame_matches_reference', checks)
+                self.assertIn('timed out', checks['menu_returns_to_reference'].get('detail', ''))
         finally:
             server.shutdown()
             server.server_close()

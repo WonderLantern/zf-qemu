@@ -9,6 +9,18 @@
 #include <stddef.h>
 #include <math.h>
 
+/* Declared default synthetic lens (the 0x2870 table in nikon-z63-lens.h):
+ * current focal code 80 = 50 mm, shortest/longest codes 24/183 = 10/1000 mm,
+ * aperture code 0 = f/1.  The profile override stays disabled unless an
+ * explicit focal:aperture setting is applied. */
+#define ZF_LENS_DEFAULT_FOCAL_MM        50u
+#define ZF_LENS_DEFAULT_APERTURE_X100   100u
+#define ZF_LENS_DEFAULT_FOCAL_CODE      80u
+#define ZF_LENS_DEFAULT_FOCAL_MIN_CODE  24u
+#define ZF_LENS_DEFAULT_FOCAL_MAX_CODE  183u
+#define ZF_LENS_DEFAULT_FOCAL_MIN_MM    10u
+#define ZF_LENS_DEFAULT_FOCAL_MAX_MM    1000u
+
 typedef struct ZfLensProfile {
     bool enabled;
     unsigned focal_mm, aperture_x100;
@@ -56,7 +68,9 @@ static inline uint8_t zf_lens_aperture_code(unsigned aperture_x100)
     return 0; /* Invalid settings are rejected before reaching the peer. */
 }
 
-/* Existing peer's 2870 lens-data layout, before framing/checksum. A selected
+/* Existing peer's 2870 lens-data layout, before framing/checksum. Only an
+ * explicitly enabled custom profile is written; disabled leaves the built-in
+ * reply table untouched (including its 80/24/183 focal fields). A selected
  * f-number is a declared fixed iris: both aperture limits and the aperture
  * field agree. This does not implement a lens motor or overwrite guest state.
  * It is an experimental input layout, not a hardware-qualified Zf protocol.
